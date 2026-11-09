@@ -51,10 +51,13 @@ left, and move an item back to its section if it stops.
   `theme.toml` date from 2026-09-10, because the installed Settings
   (built 2026-10-18 18:11) predates `republish_if_stale` (19:15) — the
   user's lock and login screens have never had the look that follows
-  Hyprland. Reinstalling Settings fixes both copies on its next start.
-  Left: that reinstall (the user's OK), then render the lock screen
-  against the fresh copy; procman's half-width layouts; the canvas hex
-  values. *Added 2026-10-18.* *Started 2026-11-08.*
+  Hyprland. The user reinstalled; both copies were rewritten at 20:43 and
+  agree apart from the wallpaper path. The lock screen, rendered from the
+  fresh `lock.toml` (`PREVIEW_THEME=… cargo run -p hyprforge-authui
+  --example render`, which also draws the greeter), draws the theme's
+  `foreground` and accent exactly, in every state.
+  Left: procman's half-width layouts; the canvas hex values.
+  *Added 2026-10-18.* *Started 2026-11-08.*
 
 ## Needs you
 
