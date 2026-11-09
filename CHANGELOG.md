@@ -11,6 +11,87 @@ drafts the next section from git; `tools/hf release` files it.
 
 ## [Unreleased]
 
+### Added
+
+- Procman, redesigned: tabs down a sidebar, the Overview first (lines, a
+  core heat grid, GPUs, storage I/O), graphs that scroll smoothly, and
+  every tab laid out from its data and usable at half a screen.
+- Procman: limits per app — memory and CPU, enforced by the kernel
+  through systemd.
+- Procman: efficiency mode — apps on other workspaces give way for CPU
+  to the ones on screen, and a row says when it is being held back.
+- Procman: rules — what to do to a program every time it starts
+  (priority, limits). Packaged as its own service.
+- Procman: a Crashes tab (what crashed, and what was killed for memory),
+  what is using power on battery, where a process's memory is, Flatpak
+  apps as one group, and containers as one row each.
+- Procman: pick a window to find its app, or end the focused app from a
+  keybind (`hyprforge-procman --end-focused`).
+- The tray: a pressure icon showing what the machine is waiting on,
+  switched on and off from Settings → Tray.
+- Files: a middle click closes the tab under it.
+- Files: a zip selected in its folder is a file — copy, drag, rename and
+  delete it as one.
+
+### Changed
+
+- The look follows Hyprland's borders as they are drawn, and the
+  surfaces take the inactive border's hue. Settings brings the lock
+  screen's and greeter's copies up to date when it starts, and the
+  greeter follows a hand-edited border.
+- Settings, Files and Media share one sidebar and sidebar toggle.
+- Procman draws its data in shades of the text colour rather than state
+  colours, and its GPU column is one number (the card and engine are in
+  Details).
+- The tray wakes far less: it follows its services' D-Bus signals
+  instead of polling, ignores signals that change nothing it shows, and
+  runs on one thread.
+- Procman's journal is format 4: run delay counts every thread.
+
+### Fixed
+
+- Files: closing the window no longer crashes (the drag worker is
+  stopped first), and closing the last tab closes the window instead of
+  panicking.
+- Files: a password prompt keeps the keyboard, retries the job that
+  asked, and a second one waits for the first; cancelling it says why
+  instead of leaving the pane on Loading.
+- Files: a pane that moved on is never stuck on Loading, closing a tab
+  behind the front one keeps the front one, a second undo waits for the
+  first, and a folder shown under two names refreshes under both.
+- Media: holding Delete trashes one picture, and an item's actions act
+  on that item.
+- Procman: right click on a process row works; renice reaches every
+  thread; a user and a system unit of one name keep separate counters.
+- Settings: Bluetooth pairing keeps working after an unanswered prompt;
+  a Lua import that never finishes is reported; an import that would
+  lose a bind option keeps the original line.
+- The greeter: its decoration block is gone (it crashed Hyprland 0.57),
+  and a lost greetd connection exits rather than hanging.
+- Display changes: a revert countdown undoes only its own change.
+- The lock screen: a retry after PAM hangs reaches PAM.
+- A config file that exists but cannot be read is an error, not a first
+  run (appearance, procman's recorder).
+
+### Security
+
+- A hardening pass across the suite: writes and opens are symlink-safe;
+  archives, meshes, images and SVG previews stay inside size budgets;
+  every config writer escapes what it writes, so a value cannot start a
+  new line or a comment; subprocess timeouts kill the whole process
+  group.
+- Notifications: only a notification's sender may replace or close it,
+  one client can no longer wedge the socket or make the daemon keep
+  unbounded data, and image hints are bounded.
+- The polkit agent answers only polkitd. The lock screen, greeter and
+  polkit agent never leave a typed password in a freed buffer.
+- The clipboard history is readable only by its owner.
+- The Lua import sandbox's limits hold through `pcall`, `xpcall` and
+  coroutines.
+- Files' admin helper never acts through a link on the way, nor
+  replaces a system folder.
+- Undoing a setup step cannot be steered by a tampered record.
+
 ## [0.1.15] - 2026-10-16
 
 ### Added
