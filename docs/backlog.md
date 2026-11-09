@@ -32,32 +32,7 @@ Started and not finished — so a second agent, or the next session, sees
 what is already in hand before it starts the same thing. Say what is
 left, and move an item back to its section if it stops.
 
-- [feature] **Parked mid-pass: the look following Hyprland, and procman's redesign.**
-  Done and committed: every procman tab redesigned, data drawn in text
-  shades rather than state colours (procman b294a63, on `next`), and the
-  look reading both borders from the running Hyprland with surfaces in the
-  inactive border's hue (the monorepo commit after fa1e088). Left: render
-  Settings, Files and the lock screen under the new surfaces and compare a
-  screenshot's pixels against the theme (CLAUDE.md's rule about two hosts
-  looking the same); the half-width layouts of the five over-time tabs;
-  move the canvas designs' hex values to the derived ones. 2026-11-08:
-  Settings' render tool is committed (Settings, `next`), and Settings and
-  Files both draw `root`, `sidebar`, `card` and the accent's selection fill
-  exactly as the theme says (sampled; off by one at most, rounding). The
-  row stripe is `card_border` at 22%, translucent, so `iced_wgpu` draws it
-  about two levels lighter than tiny-skia does (`#22232c` against
-  `#20212a`) — invisible, written down so nobody re-measures it. The lock
-  and greeter copies could not be compared: `lock.toml` and the greeter's
-  `theme.toml` date from 2026-09-10, because the installed Settings
-  (built 2026-10-18 18:11) predates `republish_if_stale` (19:15) — the
-  user's lock and login screens have never had the look that follows
-  Hyprland. The user reinstalled; both copies were rewritten at 20:43 and
-  agree apart from the wallpaper path. The lock screen, rendered from the
-  fresh `lock.toml` (`PREVIEW_THEME=… cargo run -p hyprforge-authui
-  --example render`, which also draws the greeter), draws the theme's
-  `foreground` and accent exactly, in every state.
-  Left: procman's half-width layouts; the canvas hex values.
-  *Added 2026-10-18.* *Started 2026-11-08.*
+Nothing in hand.
 
 ## Needs you
 
@@ -269,6 +244,11 @@ Open work Claude can do unattended. Nothing here blocks a release.
 
 Parked on purpose — written down so they are not lost, not scheduled.
 
+- **The procman Overview canvas in the theme's derived colours.** The
+  2026-10-18 design canvas (https://claude.ai/artifact/CUua1ZXovfS2c8sHksC5Em)
+  draws fixed hex values; procman now builds artboard C for real and takes
+  its colours from the Theme, so the canvas is history unless it is used
+  for the next design round. *Added 2026-10-18.*
 - **The vision's unbuilt components.** Users and time (accountsservice,
   timedated), a bar to replace waybar (and be the tray host), Disk
   Utility, Notepad, Calculator, Calendar — `docs/design/vision.md`.
@@ -307,6 +287,18 @@ Parked on purpose — written down so they are not lost, not scheduled.
 Landed items, each with what closed it, kept for two weeks and then
 pruned — git history has the rest.
 
+- **The look following Hyprland, checked on every host**: Settings and
+  Files draw `root`, `sidebar`, `card` and the selection fill as the theme
+  says (sampled, off by one at most; the translucent row stripe is two
+  levels lighter under `iced_wgpu`, invisible). The lock and greeter
+  copies were two months stale because the installed Settings predated
+  `republish_if_stale`; after the user's reinstall both were rewritten,
+  and the lock screen (`PREVIEW_THEME=… cargo run -p hyprforge-authui
+  --example render`) draws `foreground` and the accent exactly. procman's
+  over-time tabs at half width had landed the same day the item was
+  written (procman `ce87474`, on `next`) and still hold, rendered at
+  770x930. Settings' render tool: Settings `c7b97aa`, on `next`.
+  *Added 2026-10-18.* *Done 2026-11-08.*
 - **The hardening sweep, committed and landed**: 84 files written
   2026-10-18 to 10-22 — symlink-safe writes and opens, archive and mesh
   budgets, escaping in every config writer, bounded subprocess groups,
