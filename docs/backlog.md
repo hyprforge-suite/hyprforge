@@ -180,16 +180,6 @@ someone watching the screen. Ranked by what each one unblocks.
 
 Open work Claude can do unattended. Nothing here blocks a release.
 
-- [bug] **Waking from idle leaves the screen dim.** Reported 2026-11-08.
-  Two idle listeners each save the backlight before dimming — `brightnessctl
-  -s set 10` at 150 s and `brightnessctl -s set 0` at 300 s — so the second
-  save overwrites the first, and every `brightnessctl -r` on resume restores
-  10, not the user's level (`/run/user/1000/brightnessctl/backlight/
-  nvidia_wmi_ec_backlight` held `10`). The user's immediate fix is the 300 s
-  listener as `brightnessctl set 0`, no `-s`. The suite's half: Settings'
-  Idle page accepts the pair silently — it should flag a second save of the
-  same device while the first is still held (`hyprforge-ecosystem/src/
-  idle.rs`'s `invalid()`), and offer the fix. *Added 2026-11-08.*
 - [feature] **Settings for everyday users, not Linux hackers.** The user,
   2026-11-08: make Settings "less linux hacker vibe and more everyday end
   user vibe" — not now, but don't forget it. The same complaint as
@@ -287,6 +277,15 @@ Parked on purpose — written down so they are not lost, not scheduled.
 Landed items, each with what closed it, kept for two weeks and then
 pruned — git history has the rest.
 
+- **Waking from idle leaves the screen dim**: Settings' Idle page now
+  warns on a listener that saves a backlight after an earlier one has
+  already changed it, and offers "Don't save it again", which drops only
+  that save flag (`idle::Settings::second_saves` and
+  `without_second_save` in `hyprforge-ecosystem`; Settings on `next`).
+  A warning, not an `invalid()` entry — `invalid()` is also `generate`'s
+  filter and would have dropped the screen-off listener. On the way:
+  Settings' render tool drew every Desktop page as Wallpaper; it now
+  calls `open_tabs`. *Added 2026-11-08.* *Done 2026-11-09.*
 - **The look following Hyprland, checked on every host**: Settings and
   Files draw `root`, `sidebar`, `card` and the selection fill as the theme
   says (sampled, off by one at most; the translucent row stripe is two
