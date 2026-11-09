@@ -249,9 +249,11 @@ the settings you have taken ownership of. Everything else stays with
 Hyprland's default or your own config. That is what makes them safe to
 adopt one setting at a time rather than all at once.
 
-Each row shows the setting as `key = value` and says, in a chip beside
-it, which of three things that value is — and the distinction is the
-point of the screen:
+With **Show config names** switched on (Advanced → This app; off by
+default, because a settings app is for people who would rather not read
+config), each row shows the setting as `key = value` and says, in a chip
+beside it, which of three things that value is — and the distinction is
+the point of the screen:
 
 - **set by hyprforge** — this app writes it, and it wins.
 - **your config** — your config sets it; the app is only reporting it
@@ -259,7 +261,8 @@ point of the screen:
 - **hyprland default** — nobody set it.
 
 **Reset is not "set it to the default".** It stops writing the key
-entirely, so Hyprland and your own config decide again.
+entirely, so Hyprland and your own config decide again. It is offered
+only on a value this app writes that differs from Hyprland's default.
 
 Import reads your config file, not the running compositor. `hyprctl
 getoption` reports whether an option is *set*, but not whether *your

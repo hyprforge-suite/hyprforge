@@ -32,7 +32,19 @@ Started and not finished — so a second agent, or the next session, sees
 what is already in hand before it starts the same thing. Say what is
 left, and move an item back to its section if it stops.
 
-Nothing in hand.
+- [feature] **Settings for everyday users, not Linux hackers.** The user,
+  2026-11-08: "less linux hacker vibe and more everyday end user vibe".
+  Done 2026-11-09 (Settings `next`): config names, provenance chips and
+  every Writes block behind one Advanced → Show config names switch
+  (`src/prefs.rs`); Reset only on a written value that is not the
+  default; no "live" badge, a Desktop sidebar group, "Search settings";
+  Keybinds rows are keys + action with Edit/Delete on hover and the
+  enable switch in the editor. Left, page by page with the user: plain
+  labels ("Pseudo-tile window", "Focus window in direction", "Layout
+  rules", "Custom keymap file", "dwindle"), rare options behind "More",
+  Window rules' rows (Up/Down/Edit/Delete and a toggle on each), bright
+  accent toggles, warning paragraphs. *Added 2026-11-08.*
+  *Started 2026-11-09.*
 
 ## Needs you
 
@@ -180,19 +192,6 @@ someone watching the screen. Ranked by what each one unblocks.
 
 Open work Claude can do unattended. Nothing here blocks a release.
 
-- [feature] **Settings for everyday users, not Linux hackers.** The user,
-  2026-11-08: make Settings "less linux hacker vibe and more everyday end
-  user vibe" — not now, but don't forget it. The same complaint as
-  2026-10-18 ("so in your face", "very Linux nerd"), so the pass after it
-  did not go far enough. Start from what that one named: raw Hyprland keys
-  and provenance chips under rows, a Dispatcher column and per-row buttons
-  on 59 keybinds, a Reset on every row, bright accent toggles, warning
-  paragraphs, jargon labels ("Pseudo-tile window", "Layout rules", "Custom
-  keymap file"), a sidebar group called "Hyprland". Render every screen
-  first (`render::render_every_screen`, manual tier) and go page by page
-  with the user: plain labels, config names only behind an advanced
-  disclosure, actions on hover, Reset only when changed, rare options
-  behind "More". *Added 2026-11-08.*
 - [bug] **Why receiving one D-Bus signal costs the tray ~45 wakeups.** After
   the 2026-10-17 work the tray idles at ~1,590 wakeups a minute, from
   ~3,400. Measured again 2026-10-18 (one thread, nothing else in the
