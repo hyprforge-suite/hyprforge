@@ -174,7 +174,7 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "window.pseudo",
-        label: "Pseudo-tile window",
+        label: "Keep the window's own size while tiled",
         category: Category::Window,
         dispatcher: "window.pseudo",
         shape: CallShape::Table,
@@ -313,7 +313,7 @@ pub const ENTRIES: &[Entry] = &[
     // ---- Workspace ----------------------------------------------------
     Entry {
         id: "focus.workspace",
-        label: "Focus workspace",
+        label: "Go to workspace",
         category: Category::Workspace,
         dispatcher: "focus",
         shape: CallShape::Table,
@@ -327,7 +327,7 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "workspace.toggle_special",
-        label: "Toggle special workspace",
+        label: "Show or hide a scratchpad workspace",
         category: Category::Workspace,
         dispatcher: "workspace.toggle_special",
         shape: CallShape::Positional,
@@ -426,7 +426,7 @@ pub const ENTRIES: &[Entry] = &[
     // ---- Session ------------------------------------------------------
     Entry {
         id: "exit",
-        label: "Exit Hyprland",
+        label: "Log out",
         category: Category::Session,
         dispatcher: "exit",
         shape: CallShape::None,

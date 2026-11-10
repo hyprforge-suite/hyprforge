@@ -247,7 +247,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "input:scroll_button",
         label: "Scroll button",
-        help: "Button code that scrolls while held, for \"on_button_down\". 0 uses the device default.",
+        help: "Which button scrolls while held, when Scroll method is \"While holding a button\". 0 uses the device default.",
         kind: Kind::Int { default: 0, min: Some(0), max: Some(0x2ff) },
     },
     Setting {

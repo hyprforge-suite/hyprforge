@@ -223,7 +223,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "general:layout",
         label: "Tiling layout",
-        help: "How windows are arranged: dwindle splits, master keeps one main window, scrolling pans sideways, monocle shows one at a time.",
+        help: "How windows are arranged: Spiral splits the space in turn, Main and stack keeps one large window beside the rest, Scrolling pans sideways, One at a time fills the screen with each.",
         kind: Kind::TextEnum { default: "dwindle", choices: LAYOUTS },
     },
     Setting {
@@ -639,14 +639,14 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "master:orientation",
-        label: "Master position",
-        help: "Which side of the screen the master window occupies.",
+        label: "Main window position",
+        help: "Which side of the screen the main window takes.",
         kind: Kind::TextEnum { default: "left", choices: ORIENTATIONS },
     },
     Setting {
         key: "master:new_status",
         label: "New windows become",
-        help: "Whether a new window takes the master slot or joins the stack.",
+        help: "Whether a new window becomes the main window or joins the stack.",
         kind: Kind::TextEnum { default: "slave", choices: NEW_STATUS },
     },
     Setting {
@@ -663,20 +663,20 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "master:slave_count_for_center_master",
-        label: "Centre master after",
-        help: "With centre orientation, how many stacked windows before the master centres. 0 always centres it.",
+        label: "Centre the main window from",
+        help: "With the main window in the centre, how many stacked windows it takes before it moves there. 0 always centres it.",
         kind: Kind::Int { default: 2, min: Some(0), max: Some(20) },
     },
     Setting {
         key: "master:center_master_fallback",
-        label: "Centre master falls back to",
-        help: "Where the master sits while there are too few stacked windows to centre it.",
+        label: "Until then, the main window sits",
+        help: "Where the main window sits while there are too few stacked windows to centre it.",
         kind: Kind::TextEnum { default: "left", choices: FALLBACK_SIDES },
     },
     Setting {
         key: "master:allow_small_split",
-        label: "Allow extra master windows",
-        help: "More than one master window, split horizontally.",
+        label: "Allow more than one main window",
+        help: "More than one main window, side by side.",
         kind: Kind::Bool { default: false },
     },
     Setting {
