@@ -77,19 +77,24 @@ fn hyprland_has_every_catalogued_option_with_the_declared_type() {
     assert!(wrong.is_empty(), "catalog disagrees with Hyprland:\n{}", wrong.join("\n"));
 }
 
-/// The categories this crate declares unsupported must actually be
-/// unsupportable — if `decoration:wobble` ever ships, the note telling
-/// users it doesn't exist becomes the wrong answer.
+/// What this crate declares missing from Hyprland must still be missing —
+/// when `decoration:wobble` shipped in 0.57, the note telling users it
+/// didn't exist became the wrong answer, and this is what said so. Read
+/// from the catalog, not a list of its own, so a new entry is covered.
 #[test]
 #[ignore = "live (Hyprland, read-only): changes nothing"]
 fn declared_unsupported_categories_are_still_absent_or_still_untyped() {
     let _live = Hyprland::read_only();
-    let raw = hyprctl(&["getoption", "decoration:wobble:enabled", "-j"]);
-    assert!(
-        !raw.trim_start().starts_with('{'),
-        "decoration:wobble exists now — the catalog should carry it instead of \
-         calling it unreleased: {raw}"
-    );
+    for (key, why) in CATALOG.unsupported {
+        if !why.contains("isn't in Hyprland") {
+            continue;
+        }
+        let raw = hyprctl(&["getoption", key, "-j"]);
+        assert!(
+            !raw.trim_start().starts_with('{'),
+            "{key} exists now — the catalog should carry it instead of calling it unreleased: {raw}"
+        );
+    }
 }
 
 /// The generated file loads cleanly with every option set at once.

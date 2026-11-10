@@ -43,13 +43,18 @@ fn hyprland_has_every_catalogued_option_with_the_declared_type() {
     assert!(wrong.is_empty(), "catalog disagrees with Hyprland:\n{}", wrong.join("\n"));
 }
 
-/// The options declared unsupported must still be absent. If one ships,
-/// the note telling users it doesn't exist becomes the wrong answer.
+/// An option declared missing from Hyprland must still be missing. If one
+/// ships, the note telling users it doesn't exist becomes the wrong answer
+/// (0.57 shipped all four this once named). An entry that says why it is
+/// not *offered* — Hyprland has it — makes no such claim.
 #[test]
 #[ignore = "live (Hyprland, read-only): changes nothing"]
 fn options_declared_unsupported_are_still_absent() {
     let _live = Hyprland::read_only();
-    for (key, _) in CATALOG.unsupported {
+    for (key, why) in CATALOG.unsupported {
+        if !why.contains("isn't in Hyprland") {
+            continue;
+        }
         let raw = hyprctl(&["getoption", key, "-j"]);
         assert!(
             !raw.trim_start().starts_with('{'),

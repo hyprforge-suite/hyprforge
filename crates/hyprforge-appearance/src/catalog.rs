@@ -4,11 +4,12 @@
 //! Like the input and dispatcher catalogs, this is the single place that
 //! claims anything about this slice of Hyprland's surface, and
 //! `tests/live_appearance.rs` checks every claim against a running
-//! compositor. That is not a formality: the wiki documents a whole
-//! `decoration:wobble` subcategory that **does not exist** in Hyprland
+//! compositor. That is not a formality: the wiki documented a whole
+//! `decoration:wobble` subcategory that **did not exist** in Hyprland
 //! 0.56.1 (`hyprctl getoption decoration:wobble:enabled` → "no such
-//! option"), so it is absent here. A catalog built from the wiki alone
-//! would have shipped eight settings that silently do nothing.
+//! option"); a catalog built from the wiki alone would have shipped eight
+//! settings that silently did nothing. 0.57 added it, the live test said
+//! so, and it is catalogued now.
 //!
 //! One option is deliberately omitted, because it isn't appearance:
 //! `general:locale`, an i18n setting that happens to live in `general`;
@@ -48,6 +49,11 @@ pub const CATEGORIES: &[Category] = &[
         key: "decoration:shadow",
         label: "Shadow",
         help: "Drop shadows behind windows.",
+    },
+    Category {
+        key: "decoration:wobble",
+        label: "Wobbly windows",
+        help: "Windows flex like jelly while you move or resize them. New in Hyprland 0.57.",
     },
     Category {
         key: "decoration:glow",
@@ -102,12 +108,8 @@ pub const CATALOG: Catalog = Catalog {
     categories: CATEGORIES,
     unsupported: &[
         (
-            "decoration:wobble",
-            "Wobbly windows aren't in Hyprland 0.56 — the wiki documents them ahead of the release.",
-        ),
-        (
             "group:groupbar:font_weight",
-            "Group bar font weight isn't in Hyprland 0.56 — the wiki documents it ahead of the release.",
+            "Group bar font weight isn't in Hyprland yet — the wiki documents it ahead of the release.",
         ),
     ],
 };
@@ -522,6 +524,46 @@ pub const SETTINGS: &[Setting] = &[
         label: "Inactive shadow colour",
         help: "Shadow colour for unfocused windows. Falls back to the shadow colour when unset.",
         kind: Kind::Color { default: "rgba(1a1a1aee)" },
+    },
+    // ---- decoration:wobble ----
+    // New in 0.57; types from `hyprctl getoption`, bounds from `hyprctl
+    // descriptions -j`. Fractional bounds sit one step inside Hyprland's,
+    // as above. The settle thresholds are left out: nobody tunes them.
+    Setting {
+        key: "decoration:wobble:enabled",
+        label: "Wobbly windows",
+        help: "Windows flex while they are moved or resized.",
+        kind: Kind::Bool { default: false },
+    },
+    Setting {
+        key: "decoration:wobble:intensity",
+        label: "How much they wobble",
+        help: "How strongly a move sets a window wobbling.",
+        kind: Kind::Float { default: 0.2, min: Some(0.0), max: Some(2.0) },
+    },
+    Setting {
+        key: "decoration:wobble:stiffness",
+        label: "Springiness",
+        help: "How quickly a window springs back into shape. Higher is stiffer.",
+        kind: Kind::Float { default: 200.0, min: Some(1.0), max: Some(1000.0) },
+    },
+    Setting {
+        key: "decoration:wobble:damping",
+        label: "Settling",
+        help: "How quickly the wobble dies down. Higher settles sooner.",
+        kind: Kind::Float { default: 12.0, min: Some(0.0), max: Some(1000.0) },
+    },
+    Setting {
+        key: "decoration:wobble:mass",
+        label: "Weight",
+        help: "How heavy a window feels while it wobbles.",
+        kind: Kind::Float { default: 1.0, min: Some(0.01), max: Some(1000.0) },
+    },
+    Setting {
+        key: "decoration:wobble:mesh",
+        label: "Smoothness",
+        help: "How finely a window bends. Higher is smoother and costs more.",
+        kind: Kind::Int { default: 12, min: Some(2), max: Some(32) },
     },
     // ---- decoration:glow ----
     Setting {
@@ -1211,14 +1253,11 @@ mod tests {
         }
     }
 
-    /// The wiki documents `decoration:wobble`; Hyprland 0.56.1 has no such
-    /// option. Catalogued, it would be eight settings that silently do
-    /// nothing — so it's listed as unsupported instead, and this pins that
-    /// it never quietly reappears in the settings list.
+    /// Wobble arrived in Hyprland 0.57: catalogued, and no longer
+    /// explained away as unreleased.
     #[test]
-    fn wobble_is_declared_unsupported_rather_than_catalogued() {
-        assert!(SETTINGS.iter().all(|s| !s.key.starts_with("decoration:wobble")));
-        let reason = CATALOG.unknown_key_reason("decoration:wobble:enabled");
-        assert!(reason.contains("0.56"), "{reason}");
+    fn wobble_is_catalogued_now_that_hyprland_has_it() {
+        assert!(SETTINGS.iter().any(|s| s.key == "decoration:wobble:enabled"));
+        assert!(CATALOG.unsupported.iter().all(|(k, _)| !k.starts_with("decoration:wobble")));
     }
 }

@@ -1,10 +1,12 @@
 //! Every behaviour and platform option Hyprforge can set.
 //!
 //! `tests/live_system.rs` checks each one against a running compositor.
-//! That has already paid: the wiki documents `misc:bell_sound`,
+//! That has already paid: the wiki documented `misc:bell_sound`,
 //! `misc:float_force_onscreen`, `misc:new_float_force_onscreen` and
-//! `render:not_shown_fifo_lock`, and Hyprland 0.56.1 answers "no such
-//! option" for all four. They are declared unsupported rather than
+//! `render:not_shown_fifo_lock` while Hyprland 0.56.1 answered "no such
+//! option" for all four. 0.57 added them; the live test said so. Two are
+//! catalogued now, and the force-onscreen pair stays unoffered because
+//! Hyprland does not name what their values mean. They are declared unsupported rather than
 //! catalogued, so a config using one is explained instead of being called
 //! a typo.
 //!
@@ -63,21 +65,16 @@ pub const CATALOG: Catalog = Catalog {
     settings: SETTINGS,
     categories: CATEGORIES,
     unsupported: &[
-        (
-            "misc:bell_sound",
-            "A custom bell sound isn't in Hyprland 0.56 — the wiki documents it ahead of the release.",
-        ),
+        // In Hyprland since 0.57, but a bare number whose values Hyprland
+        // does not name (`hyprctl descriptions -j` gives no map), and a
+        // choice offered with guessed labels is worse than none.
         (
             "misc:float_force_onscreen",
-            "Forcing floating windows on-screen isn't in Hyprland 0.56 — the wiki documents it ahead of the release.",
+            "Forcing floating windows on-screen is in Hyprland, but it doesn't say what each value does, so Settings doesn't offer it yet.",
         ),
         (
             "misc:new_float_force_onscreen",
-            "Forcing new floating windows on-screen isn't in Hyprland 0.56 — the wiki documents it ahead of the release.",
-        ),
-        (
-            "render:not_shown_fifo_lock",
-            "Fifo locking for hidden surfaces isn't in Hyprland 0.56 — the wiki documents it ahead of the release.",
+            "Forcing new floating windows on-screen is in Hyprland, but it doesn't say what each value does, so Settings doesn't offer it yet.",
         ),
     ],
 };
@@ -105,6 +102,18 @@ const FULLSCREEN_FOCUS: &[(i64, &str)] = &[
     (1, "Keep fullscreen and focus behind it"),
     (2, "Keep fullscreen"),
 ];
+
+/// Since Hyprland 0.57 an int, where 0.56 had a bool; the values are its own
+/// (`hyprctl descriptions -j`).
+const RETAIN_FULLSCREEN: &[(i64, &str)] = &[
+    (0, "No"),
+    (1, "Yes"),
+    (2, "Only in a group"),
+    (3, "Only outside a group"),
+];
+
+/// Since Hyprland 0.57 an int, where 0.56 had a bool.
+const BACK_AND_FORTH: &[(i64, &str)] = &[(0, "Off"), (1, "Across all screens"), (2, "On each screen")];
 
 const WORKSPACE_TRACKING: &[(i64, &str)] = &[
     (0, "Off"),
@@ -170,10 +179,16 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::IntEnum { default: 2, choices: FULLSCREEN_FOCUS },
     },
     Setting {
+        key: "misc:bell_sound",
+        label: "Bell sound",
+        help: "A WAV or OGG file to play for the system bell. \"none\" mutes it; \"default\" uses the system's own. New in Hyprland 0.57.",
+        kind: Kind::Text { default: "default" },
+    },
+    Setting {
         key: "misc:exit_window_retains_fullscreen",
         label: "Stay fullscreen when one closes",
         help: "Closing a fullscreen window leaves the next one fullscreen too.",
-        kind: Kind::Bool { default: false },
+        kind: Kind::IntEnum { default: 0, choices: RETAIN_FULLSCREEN },
     },
     Setting {
         key: "misc:close_special_on_empty",
@@ -389,7 +404,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "binds:workspace_back_and_forth",
         label: "Switch back with the same key",
         help: "Pressing the shortcut for the workspace you're already on returns to the previous one.",
-        kind: Kind::Bool { default: false },
+        kind: Kind::IntEnum { default: 0, choices: BACK_AND_FORTH },
     },
     Setting {
         key: "binds:allow_workspace_cycles",
@@ -495,6 +510,13 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Bool { default: false },
     },
     // ---- render ----
+    Setting {
+        key: "render:not_shown_fifo_lock",
+        label: "Frame pacing for hidden windows",
+        help: "Whether windows you can't see still wait for their turn to draw. New in Hyprland 0.57.",
+        // Hyprland's own names for the values (`hyprctl descriptions -j`).
+        kind: Kind::IntEnum { default: 0, choices: &[(0, "Always"), (1, "Not for windows drawn while unfocused"), (2, "Never")] },
+    },
     Setting {
         key: "render:direct_scanout",
         label: "Direct scanout",
@@ -706,24 +728,21 @@ mod tests {
         }
     }
 
-    /// Four options the wiki documents that Hyprland 0.56.1 doesn't have.
-    /// Catalogued, they would be settings that silently do nothing.
+    /// Options Hyprland has but whose values it does not name: not offered,
+    /// and explained rather than called a typo when a config uses one.
     #[test]
-    fn options_absent_from_this_hyprland_are_declared_unsupported() {
-        for key in [
-            "misc:bell_sound",
-            "misc:float_force_onscreen",
-            "misc:new_float_force_onscreen",
-            "render:not_shown_fifo_lock",
-        ] {
+    fn options_with_unnamed_values_are_explained_not_offered() {
+        for key in ["misc:float_force_onscreen", "misc:new_float_force_onscreen"] {
             assert!(get(key).is_none(), "{key} should not be catalogued");
             // The exact key, which is what a user's file would hold —
             // not a made-up child of it.
             assert!(
-                CATALOG.unknown_key_reason(key).contains("0.56"),
+                CATALOG.unknown_key_reason(key).contains("doesn't say what each value does"),
                 "{key} should be explained rather than called a typo"
             );
         }
+        // The two 0.57 brought with named values are offered.
+        assert!(get("misc:bell_sound").is_some() && get("render:not_shown_fifo_lock").is_some());
     }
 
     /// The permission rules on the Session screen do nothing unless this

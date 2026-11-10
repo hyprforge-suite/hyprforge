@@ -13,6 +13,9 @@ drafts the next section from git; `tools/hf release` files it.
 
 ### Added
 
+- Settings: wobbly windows (Windows & workspaces), a bell sound and frame
+  pacing for hidden windows (Advanced) — options Hyprland 0.57 added.
+
 - Settings: App shortcuts — Files' and Media's keyboard shortcuts on one
   page, changed or reset one line of each app's own config at a time.
   Each app describes its keys (`--list-keys`, `hyprforge_keys::listing`);
@@ -60,7 +63,9 @@ drafts the next section from git; `tools/hf release` files it.
   rarely changed keyboard options under More.
 - Option ranges follow Hyprland 0.57, which refuses values outside them.
   Pointer acceleration is a choice of Default, Adaptive or Flat, and a
-  mouse bind takes no other flag.
+  mouse bind takes no other flag. "Stay fullscreen when one closes" and "Switch
+  back with the same key" are choices now, as Hyprland 0.57 made them; a
+  value stored as on/off for either is reported and needs choosing again.
 
 - The look follows Hyprland's borders as they are drawn, and the
   surfaces take the inactive border's hue. Settings brings the lock
