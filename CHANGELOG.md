@@ -13,6 +13,17 @@ drafts the next section from git; `tools/hf release` files it.
 
 ### Added
 
+- Settings: App shortcuts — Files' and Media's keyboard shortcuts on one
+  page, changed or reset one line of each app's own config at a time.
+  Each app describes its keys (`--list-keys`, `hyprforge_keys::listing`);
+  an app that is not installed has no section.
+- Settings: Advanced → Show config names, one switch that brings back each
+  setting's Hyprland name, where its value comes from, and the files a
+  page writes. Off by default.
+- Settings: window rules are reordered by dragging.
+- `tools/hf hyprland up --for-lock` and `tools/hf hyprland unlock`, for
+  testing the lock screen on a fresh nested compositor.
+
 - Procman, redesigned: tabs down a sidebar, the Overview first (lines, a
   core heat grid, GPUs, storage I/O), graphs that scroll smoothly, and
   every tab laid out from its data and usable at half a screen.
@@ -35,6 +46,22 @@ drafts the next section from git; `tools/hf release` files it.
 
 ### Changed
 
+- Settings reads as settings, not config: no Hyprland key or source tag
+  under each row, Reset only where a value differs from the default, no
+  "live" badge, a Desktop sidebar group, and the generated Lua only with
+  config names shown.
+- Settings' Keybinds: a row is its keys and what they do ("Focus the
+  window to the left", "Move window to workspace 3"); Edit and Delete
+  appear on hover, and the on/off switch is in the editor.
+- Settings' Window rules: a rule says which windows and what it does
+  ("steam — “Friends List”", "Floats · Centred") instead of its regex.
+- Settings: plain names for choices (Spiral, Main and stack, Two fingers)
+  and labels ("Keep the window's own size while tiled", "Log out");
+  rarely changed keyboard options under More.
+- Option ranges follow Hyprland 0.57, which refuses values outside them.
+  Pointer acceleration is a choice of Default, Adaptive or Flat, and a
+  mouse bind takes no other flag.
+
 - The look follows Hyprland's borders as they are drawn, and the
   surfaces take the inactive border's hue. Settings brings the lock
   screen's and greeter's copies up to date when it starts, and the
@@ -49,6 +76,10 @@ drafts the next section from git; `tools/hf release` files it.
 - Procman's journal is format 4: run delay counts every thread.
 
 ### Fixed
+
+- Settings' Idle page warns when a timeout saves the screen's brightness
+  again after an earlier one dimmed it — which left the screen dim on
+  waking — and offers to drop the second save.
 
 - Files: closing the window no longer crashes (the drag worker is
   stopped first), and closing the last tab closes the window instead of
