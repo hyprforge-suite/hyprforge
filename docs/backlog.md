@@ -207,10 +207,6 @@ Open work Claude can do unattended. Nothing here blocks a release.
   tray, and starting a second one to trace breaks the one-instance rule.
   `sudo strace -c -f -p $(pidof hyprforge-trayd)` for a minute, or
   `perf` installed. *Added 2026-10-17.*
-- [feature] **A Keyboard screen for the suite's own bindings.** Media's keys can
-  only be changed by editing `media-config.toml`; `docs/design/vision.md`
-  plans a Settings screen on the `hyprforge-keys` grammar, and Files'
-  `config_edit` is there to reuse. Medium. *Added 2026-10-11.*
 - [chore] **`hf hyprland up --for-lock`.** The tooling plan had the disposable
   instance replace `crates/hyprforge-lock/testing/nested.sh`; the lock
   screen still uses the script. *Added 2026-10-11.*
@@ -280,6 +276,13 @@ Parked on purpose — written down so they are not lost, not scheduled.
 Landed items, each with what closed it, kept for two weeks and then
 pruned — git history has the rest.
 
+- **A Keyboard screen for the suite's own bindings**: Settings' App
+  shortcuts page (Settings `next`) lists Files' and Media's actions as each
+  installed app describes them (`--list-keys`, `hyprforge_keys::listing`;
+  Files and Media on `next`), and writes one `[keys]` line at a time
+  through `hyprforge_keys::edit`. Not tried by hand yet: Change → a real
+  key press, and the app picking the new key up when it next opens.
+  *Added 2026-10-11.* *Done 2026-11-09.*
 - **Waking from idle leaves the screen dim**: Settings' Idle page now
   warns on a listener that saves a backlight after an earlier one has
   already changed it, and offers "Don't save it again", which drops only
