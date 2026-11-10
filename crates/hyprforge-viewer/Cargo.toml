@@ -23,3 +23,8 @@ bytemuck = { version = "1", features = ["derive"] }
 # Every WGSL shader here is parsed and validated by the compiler wgpu
 # itself uses — at the version wgpu 27 pins.
 naga = { version = "27", features = ["wgsl-in"] }
+# The film pane drawn through iced's own headless harness on wgpu and
+# read back pixel by pixel — `tests/film_pixels.rs`.
+iced_test = "0.14"
+image.workspace = true
+tempfile = "3"

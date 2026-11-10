@@ -2842,7 +2842,10 @@ dependencies = [
  "hyprforge-ui",
  "hyprforge-video",
  "iced",
+ "iced_test",
+ "image",
  "naga",
+ "tempfile",
 ]
 
 [[package]]

@@ -78,13 +78,17 @@ jobs:
       #   xkbcommon -> libxkbcommon-dev
       #   wayland-sys -> libwayland-dev
       #   procman's netbpf -> clang, libbpf-dev
+      #   the film and model pixel tests (hyprforge-viewer/tests) ->
+      #     mesa-vulkan-drivers: lavapipe, a software Vulkan adapter, so
+      #     a `shader` widget is drawn and read back on a runner with no
+      #     GPU. Without it those tests print HYPRFORGE-SKIP, in yellow.
       # mlua is vendored, so it needs a C compiler but no system Lua.
       - name: Install native dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
             pkg-config libpam0g-dev libxkbcommon-dev libwayland-dev \
-            clang libbpf-dev
+            clang libbpf-dev mesa-vulkan-drivers
 
       # No toolchain action: rust-toolchain.toml pins the version, and
       # rustup on the runner honours it. One place to raise it.

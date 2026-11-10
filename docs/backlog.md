@@ -210,11 +210,6 @@ Open work Claude can do unattended. Nothing here blocks a release.
 - [check] **Media's model view, live.** Drag to rotate and pan has never been
   exercised with a real pointer, and view3d's `--screenshot` was not
   carried over. *Added 2026-09-26.*
-- [chore] **Pixel tests for the video and 3D panes.** Media's still picture is
-  now drawn and read back in tests, but the video and model panes are
-  `shader` widgets, which `iced_tiny_skia` doesn't draw, and CI has no
-  GPU for `iced_test`'s wgpu backend. Needs either a software wgpu
-  adapter in CI or a test-only CPU path. Medium. *Added 2026-10-12.*
 - [feature] **A screenshot tool, like Flameshot.** A new component: drag out a
   region (or pick a window or an output) over a frozen frame, then mark
   it up in place — arrows, boxes, text, highlight, blur and numbered
@@ -270,6 +265,15 @@ Parked on purpose — written down so they are not lost, not scheduled.
 Landed items, each with what closed it, kept for two weeks and then
 pruned — git history has the rest.
 
+- **Pixel tests for the video and 3D panes**: `hyprforge-viewer/tests/
+  film_pixels.rs` draws a four-colour frame through the film shader and
+  reads each quadrant back; `model_pixels.rs` draws a cube and checks the
+  backdrop is the theme's colour exactly and the middle is the model. Both
+  through `iced_test` on wgpu — the GPU here, and llvmpipe with no Vulkan
+  driver at all (`WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`); CI installs
+  lavapipe (`mesa-vulkan-drivers`). Each made to fail once on purpose;
+  with no adapter they print HYPRFORGE-SKIP. *Added 2026-10-12.*
+  *Done 2026-11-09.*
 - **`hf check` timed against what it replaced**: only `check.sh`'s tier 1
   could be timed — it had no fast mode, and its tier 2 changed the live
   session, which is now forbidden. Warm, 2026-11-09: check.sh's tier-1
