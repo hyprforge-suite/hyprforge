@@ -250,7 +250,18 @@ impl BindFlags {
     /// bind fails the whole generated file, not just itself. Verified
     /// against 0.56.1 in `tests/live_lua.rs`, which also pins that the
     /// compositor still refuses it, so this guard can't outlive the rule.
+    ///
+    /// Since 0.57, `mouse` refuses company too: "hl.bind: mouse is
+    /// exclusive". Which flags it excludes the message does not say, so a
+    /// mouse bind here takes none — refusing a pair Hyprland would accept
+    /// costs a checkbox, and letting through one it refuses costs every
+    /// bind in the file. `tests/live_lua.rs` pins that `mouse` with
+    /// `locked` is still refused.
     pub fn conflict(&self) -> Option<&'static str> {
+        let others = self.locked || self.repeating || self.release || self.long_press || self.non_consuming;
+        if self.mouse && others {
+            return Some("A mouse bind can't be combined with other options.");
+        }
         (self.repeating && (self.release || self.long_press))
             .then_some("Repeating can't be combined with release or long press.")
     }
@@ -462,6 +473,21 @@ mod tests {
         assert!(BindFlags { release: true, long_press: true, ..BindFlags::default() }
             .conflict()
             .is_none());
+    }
+
+    #[test]
+    fn a_mouse_bind_takes_no_other_flag() {
+        let mouse = BindFlags { mouse: true, ..BindFlags::default() };
+        assert!(mouse.conflict().is_none());
+        for other in [
+            BindFlags { locked: true, ..mouse },
+            BindFlags { repeating: true, ..mouse },
+            BindFlags { release: true, ..mouse },
+            BindFlags { long_press: true, ..mouse },
+            BindFlags { non_consuming: true, ..mouse },
+        ] {
+            assert!(other.conflict().is_some(), "{other:?}");
+        }
     }
 
     #[test]

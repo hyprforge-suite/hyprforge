@@ -185,13 +185,13 @@ pub const SETTINGS: &[Setting] = &[
         key: "input:repeat_rate",
         label: "Key repeat rate",
         help: "Repeats per second while a key is held.",
-        kind: Kind::Int { default: 25, min: Some(1), max: Some(255) },
+        kind: Kind::Int { default: 25, min: Some(1), max: Some(200) },
     },
     Setting {
         key: "input:repeat_delay",
         label: "Key repeat delay",
         help: "Milliseconds a key must be held before it starts repeating.",
-        kind: Kind::Int { default: 600, min: Some(1), max: Some(10_000) },
+        kind: Kind::Int { default: 600, min: Some(1), max: Some(2000) },
     },
     Setting {
         key: "input:sensitivity",
@@ -202,8 +202,12 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "input:accel_profile",
         label: "Acceleration profile",
-        help: "\"adaptive\", \"flat\", or \"custom <step> <points...>\". Empty uses libinput's default for each device.",
-        kind: Kind::Text { default: "" },
+        help: "How pointer speed grows with how fast you move. Default leaves it to each device.",
+        // A closed set since Hyprland 0.57, which refuses "" outright
+        // ("bad value \"\""). Default is "" here and is never written —
+        // see `hlconfig::codegen`. `custom` is not offered: it needs a step
+        // and a list of points this row has no way to take.
+        kind: Kind::TextEnum { default: "", choices: &["", "adaptive", "flat"] },
     },
     Setting {
         key: "input:force_no_accel",
@@ -248,7 +252,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "input:scroll_button",
         label: "Scroll button",
         help: "Which button scrolls while held, when Scroll method is \"While holding a button\". 0 uses the device default.",
-        kind: Kind::Int { default: 0, min: Some(0), max: Some(0x2ff) },
+        kind: Kind::Int { default: 0, min: Some(0), max: Some(300) },
     },
     Setting {
         key: "input:scroll_button_lock",
@@ -272,7 +276,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "input:follow_mouse_shrink",
         label: "Focus dead zone",
         help: "Shrinks unfocused windows' focus hitbox by this many pixels, creating a dead zone in the gaps. Only with focus-follows-mouse on.",
-        kind: Kind::Int { default: 0, min: Some(0), max: Some(500) },
+        kind: Kind::Int { default: 0, min: Some(0), max: Some(300) },
     },
     Setting {
         key: "input:follow_mouse_threshold",

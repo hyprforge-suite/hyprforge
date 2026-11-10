@@ -347,3 +347,29 @@ fn eval_and_assert_clean(lua: &str) {
         "the compositor reported config errors: {errors}\n--- lua ---\n{lua}"
     );
 }
+
+/// Every range and closed set this catalogue declares fits inside what the
+/// running Hyprland accepts, asked in one read-only call
+/// (`hyprctl descriptions -j`). Hyprland 0.57 narrowed about forty ranges
+/// and the disposable probes, which write values and read the refusal,
+/// reported five of them; this reports all of them, without changing the
+/// compositor.
+#[test]
+#[ignore = "live (Hyprland, read-only): changes nothing"]
+fn every_declared_range_and_choice_fits_what_hyprland_accepts() {
+    let _live = Hyprland::read_only();
+    let hyprland = hyprforge_testkit::Descriptions::read();
+    let mut refused = Vec::new();
+    for setting in CATALOG.settings {
+        let found = match setting.kind {
+            Kind::Int { min, max, .. } | Kind::Gaps { min, max, .. } => {
+                hyprland.refuses(setting.key, min.map(|v| v as f64), max.map(|v| v as f64), false, &[])
+            }
+            Kind::Float { min, max, .. } => hyprland.refuses(setting.key, min, max, true, &[]),
+            Kind::TextEnum { choices, .. } => hyprland.refuses(setting.key, Some(f64::MIN), Some(f64::MAX), false, choices),
+            _ => Vec::new(),
+        };
+        refused.extend(found);
+    }
+    assert!(refused.is_empty(), "Hyprland would refuse what the catalogue offers:\n{}", refused.join("\n"));
+}

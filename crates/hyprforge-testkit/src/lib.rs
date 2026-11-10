@@ -192,6 +192,88 @@ pub fn config_errors() -> String {
     current().config_errors()
 }
 
+/// What the running Hyprland says it accepts, option by option:
+/// `hyprctl descriptions -j`, which carries each option's `min`, `max`
+/// and, for some, a `map` of allowed values.
+///
+/// Asked once and compared against a whole catalogue, it finds every
+/// range a new Hyprland narrowed in one read-only call. The disposable
+/// probes find the same thing by writing values and reading the refusal,
+/// and Hyprland 0.57 stopped each probe at its first batch of errors —
+/// five failed tests turned out to be forty narrowed ranges.
+pub struct Descriptions(std::collections::BTreeMap<String, serde_json::Value>);
+
+impl Descriptions {
+    pub fn read() -> Descriptions {
+        let raw = hyprctl(&["descriptions", "-j"]);
+        let list: Vec<serde_json::Value> = serde_json::from_str(raw.trim())
+            .unwrap_or_else(|e| panic!("hyprctl descriptions -j is not a JSON list ({e}): {}", raw.trim()));
+        Descriptions(
+            list.into_iter()
+                .filter_map(|o| Some((o.get("name")?.as_str()?.to_string(), o)))
+                .collect(),
+        )
+    }
+
+    /// An option by a catalogue's key. Hyprland names a few differently
+    /// here than `hl.config` does — `general:col.active_border`,
+    /// `input:touchpad:tap-to-click` — so those spellings are tried too.
+    fn get(&self, key: &str) -> Option<&serde_json::Value> {
+        let (head, last) = key.rsplit_once(':').unwrap_or(("", key));
+        [key.to_string(), format!("{head}:{}", last.replace('_', "-")), key.replace(":col:", ":col.")]
+            .iter()
+            .find_map(|k| self.0.get(k))
+    }
+
+    /// Why Hyprland would refuse a value a catalogue allows for `key`, or
+    /// nothing. `min`/`max` are the catalogue's bounds; `float` because
+    /// Hyprland keeps float bounds in single precision and compares a
+    /// written double against them, so a value exactly at a fractional
+    /// bound (0.1) is refused — the catalogue has to sit inside it.
+    /// `choices` are a closed set's values; an empty one is never written.
+    /// An option Hyprland does not list is not reported here: whether it
+    /// exists is another test's question.
+    pub fn refuses(
+        &self,
+        key: &str,
+        min: Option<f64>,
+        max: Option<f64>,
+        float: bool,
+        choices: &[&str],
+    ) -> Vec<String> {
+        let Some(option) = self.get(key) else { return Vec::new() };
+        let bound = |name: &str| option.get(name).and_then(serde_json::Value::as_f64);
+        let fractional = |b: f64| float && b.fract() != 0.0;
+        let mut out = Vec::new();
+        if let Some(theirs) = bound("min") {
+            match min {
+                None => out.push(format!("{key}: no minimum, Hyprland's is {theirs}")),
+                Some(ours) if ours < theirs || (ours == theirs && fractional(theirs)) => {
+                    out.push(format!("{key}: minimum {ours}, Hyprland's is {theirs}"))
+                }
+                _ => {}
+            }
+        }
+        if let Some(theirs) = bound("max") {
+            match max {
+                None => out.push(format!("{key}: no maximum, Hyprland's is {theirs}")),
+                Some(ours) if ours > theirs || (ours == theirs && fractional(theirs)) => {
+                    out.push(format!("{key}: maximum {ours}, Hyprland's is {theirs}"))
+                }
+                _ => {}
+            }
+        }
+        if let Some(map) = option.get("map").and_then(serde_json::Value::as_object) {
+            for choice in choices.iter().filter(|c| !c.is_empty()) {
+                if !map.contains_key(*choice) {
+                    out.push(format!("{key}: offers {choice:?}, Hyprland allows {:?}", map.keys().collect::<Vec<_>>()));
+                }
+            }
+        }
+        out
+    }
+}
+
 impl std::ops::Deref for ReadOnly {
     type Target = Hyprland;
     fn deref(&self) -> &Hyprland {

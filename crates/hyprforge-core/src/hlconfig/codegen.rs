@@ -15,7 +15,7 @@
 //!    would be silently overwritten by the user's own `hl.config` block,
 //!    and the app would report a successful save that changed nothing.
 
-use super::{Catalog, Settings, Value};
+use super::{Catalog, Kind, Settings, Value};
 use crate::lua::lua_string;
 use std::collections::BTreeMap;
 
@@ -77,6 +77,14 @@ pub fn generate(settings: &Settings, catalog: &Catalog, subject: &str) -> String
             .validate(catalog)
             .is_empty()
         {
+            continue;
+        }
+        // A closed set's empty choice is "Default": let Hyprland and the
+        // device decide, which is said by writing nothing. Written as `""`
+        // it is refused by Hyprland 0.57 for options whose validator has
+        // no empty value (`input:accel_profile`), and not writing it can
+        // never be refused.
+        if matches!(setting.kind, Kind::TextEnum { .. }) && value.as_text() == Some("") {
             continue;
         }
         let path: Vec<&str> = setting.key.split(':').collect();
@@ -154,6 +162,20 @@ mod tests {
 
     fn lua(s: &Settings) -> String {
         generate(s, &CATALOG, "demo settings")
+    }
+
+    /// "Default" in a closed set is said by writing nothing — Hyprland 0.57
+    /// refuses `accel_profile = ""` — while an empty free-text value is
+    /// still written, because there it overrides the user's own config.
+    #[test]
+    fn a_closed_sets_default_is_not_written_but_empty_text_is() {
+        let out = lua(&settings(&[
+            ("demo:mode", Value::Text(String::new())),
+            ("demo:name", Value::Text(String::new())),
+        ]));
+        assert!(!out.contains("mode"), "{out}");
+        assert!(out.contains("name ="), "{out}");
+        assert!(lua(&settings(&[("demo:mode", Value::Text("fast".into()))])).contains("mode"));
     }
 
     #[test]

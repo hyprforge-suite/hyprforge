@@ -143,18 +143,22 @@ fn hyprland_accepts_raw_actions_and_flags() {
             combo: probe_combo(1),
             action: Action::with_params("window.drag", BTreeMap::new()),
             description: "live probe flags".to_string(),
+            // `mouse` alone: since 0.57 it takes no company ("hl.bind:
+            // mouse is exclusive") — see `BindFlags::conflict`.
+            flags: BindFlags { mouse: true, ..BindFlags::default() },
+        },
+        Shortcut {
+            name: "hyprforge-probe-flags-held".to_string(),
+            enabled: true,
+            combo: probe_combo(3),
+            action: Action::with_params("window.close", BTreeMap::new()),
+            description: "live probe held flags".to_string(),
             // Not every flag at once: Hyprland rejects `repeating` together
             // with `release` or `long_press` ("long_press / release is
             // incompatible with repeat"), which is why
             // `BindFlags::conflict` exists and why the editor won't offer
             // the combination.
-            flags: BindFlags {
-                mouse: true,
-                locked: true,
-                repeating: true,
-                non_consuming: true,
-                ..BindFlags::default()
-            },
+            flags: BindFlags { locked: true, repeating: true, non_consuming: true, ..BindFlags::default() },
         },
         Shortcut {
             name: "hyprforge-probe-flags-release".to_string(),
@@ -205,6 +209,37 @@ fn hyprland_rejects_repeating_with_release() {
     reload();
 
     assert!(body.contains("incompatible"), "expected a rejection, got: {body}");
+}
+
+/// A mouse bind with another flag is refused ("hl.bind: mouse is
+/// exclusive", new in 0.57) — pinned so `BindFlags::conflict` is not
+/// guarding against a rule that has quietly gone again.
+#[test]
+#[ignore = "disposable: changes a compositor or the clipboard; tools/hf test disposable"]
+fn hyprland_rejects_mouse_with_another_flag() {
+    let _live = Hyprland::disposable();
+    reload();
+    assert!(config_errors().is_empty(), "config already has errors");
+
+    let shortcut = Shortcut {
+        name: "hyprforge-probe-mouse-locked".to_string(),
+        enabled: true,
+        combo: probe_combo(0),
+        action: Action::with_params("window.drag", BTreeMap::new()),
+        description: "live probe mouse with locked".to_string(),
+        flags: BindFlags { mouse: true, locked: true, ..BindFlags::default() },
+    };
+    assert!(shortcut.flags.conflict().is_some(), "the model should call this a conflict");
+
+    let dir = std::env::temp_dir().join("hyprforge-live-binds");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("probe-mouse-locked.lua");
+    std::fs::write(&path, generate(&[shortcut])).unwrap();
+    let body = hyprctl(&["eval", &format!("dofile([[{}]])", path.display())]).to_lowercase();
+    let _ = std::fs::remove_file(&path);
+    reload();
+
+    assert!(body.contains("exclusive"), "expected a rejection, got: {body}");
 }
 
 /// The description round-trips through the compositor — that's what lets the

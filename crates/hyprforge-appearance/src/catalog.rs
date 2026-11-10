@@ -188,13 +188,13 @@ pub const SETTINGS: &[Setting] = &[
         key: "general:gaps_workspaces",
         label: "Gaps between workspaces",
         help: "Extra space between workspaces while sliding between them.",
-        kind: Kind::Int { default: 0, min: Some(0), max: Some(400) },
+        kind: Kind::Int { default: 0, min: Some(0), max: Some(100) },
     },
     Setting {
         key: "general:border_size",
         label: "Border width",
         help: "Thickness of the border drawn around each window, in pixels.",
-        kind: Kind::Int { default: 1, min: Some(0), max: Some(50) },
+        kind: Kind::Int { default: 1, min: Some(0), max: Some(20) },
     },
     Setting {
         key: "general:col:active_border",
@@ -279,13 +279,13 @@ pub const SETTINGS: &[Setting] = &[
         key: "general:snap:window_gap",
         label: "Snap distance to windows",
         help: "How close another window must be before snapping, in pixels.",
-        kind: Kind::Int { default: 10, min: Some(0), max: Some(200) },
+        kind: Kind::Int { default: 10, min: Some(0), max: Some(100) },
     },
     Setting {
         key: "general:snap:monitor_gap",
         label: "Snap distance to edges",
         help: "How close a screen edge must be before snapping, in pixels.",
-        kind: Kind::Int { default: 10, min: Some(0), max: Some(200) },
+        kind: Kind::Int { default: 10, min: Some(0), max: Some(100) },
     },
     Setting {
         key: "general:snap:border_overlap",
@@ -498,7 +498,11 @@ pub const SETTINGS: &[Setting] = &[
         key: "decoration:shadow:scale",
         label: "Shadow scale",
         help: "Size of the shadow relative to the window, 0.0 to 1.0.",
-        kind: Kind::Float { default: 1.0, min: Some(0.0), max: Some(1.0) },
+        // Hyprland 0.57 keeps float bounds in single precision and
+        // compares a written double against them, so a value exactly at a
+        // fractional bound (0.1, 1.9, 0.05) is refused as out of range.
+        // These bounds sit one step inside Hyprland's for that reason.
+        kind: Kind::Float { default: 1.0, min: Some(0.06), max: Some(1.0) },
     },
     Setting {
         key: "decoration:shadow:offset",
@@ -598,13 +602,21 @@ pub const SETTINGS: &[Setting] = &[
         key: "dwindle:default_split_ratio",
         label: "Default split ratio",
         help: "How the space is divided on a new split. 1.0 is an even 50/50.",
-        kind: Kind::Float { default: 1.0, min: Some(0.1), max: Some(1.9) },
+        // Hyprland 0.57 keeps float bounds in single precision and
+        // compares a written double against them, so a value exactly at a
+        // fractional bound (0.1, 1.9, 0.05) is refused as out of range.
+        // These bounds sit one step inside Hyprland's for that reason.
+        kind: Kind::Float { default: 1.0, min: Some(0.11), max: Some(1.89) },
     },
     Setting {
         key: "dwindle:split_width_multiplier",
         label: "Split width multiplier",
         help: "Biases splits wider. Useful on ultrawide screens where windows stay wider than tall.",
-        kind: Kind::Float { default: 1.0, min: Some(0.1), max: Some(10.0) },
+        // Hyprland 0.57 keeps float bounds in single precision and
+        // compares a written double against them, so a value exactly at a
+        // fractional bound (0.1, 1.9, 0.05) is refused as out of range.
+        // These bounds sit one step inside Hyprland's for that reason.
+        kind: Kind::Float { default: 1.0, min: Some(0.11), max: Some(3.0) },
     },
     Setting {
         key: "dwindle:split_bias",
@@ -665,7 +677,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "master:slave_count_for_center_master",
         label: "Centre the main window from",
         help: "With the main window in the centre, how many stacked windows it takes before it moves there. 0 always centres it.",
-        kind: Kind::Int { default: 2, min: Some(0), max: Some(20) },
+        kind: Kind::Int { default: 2, min: Some(0), max: Some(10) },
     },
     Setting {
         key: "master:center_master_fallback",
@@ -810,19 +822,19 @@ pub const SETTINGS: &[Setting] = &[
         key: "group:groupbar:height",
         label: "Height",
         help: "Height of the tab strip, in pixels.",
-        kind: Kind::Int { default: 14, min: Some(1), max: Some(200) },
+        kind: Kind::Int { default: 14, min: Some(1), max: Some(64) },
     },
     Setting {
         key: "group:groupbar:indicator_height",
         label: "Indicator height",
         help: "Height of the bar marking the active tab.",
-        kind: Kind::Int { default: 3, min: Some(0), max: Some(100) },
+        kind: Kind::Int { default: 3, min: Some(0), max: Some(64) },
     },
     Setting {
         key: "group:groupbar:indicator_gap",
         label: "Indicator gap",
         help: "Space between the indicator and the title.",
-        kind: Kind::Int { default: 0, min: Some(0), max: Some(100) },
+        kind: Kind::Int { default: 0, min: Some(0), max: Some(64) },
     },
     Setting {
         key: "group:groupbar:render_titles",
@@ -840,19 +852,19 @@ pub const SETTINGS: &[Setting] = &[
         key: "group:groupbar:font_size",
         label: "Font size",
         help: "Size of tab titles.",
-        kind: Kind::Int { default: 8, min: Some(1), max: Some(100) },
+        kind: Kind::Int { default: 8, min: Some(2), max: Some(64) },
     },
     Setting {
         key: "group:groupbar:text_offset",
         label: "Title vertical offset",
         help: "Nudge titles up or down within the tab.",
-        kind: Kind::Int { default: 0, min: Some(-50), max: Some(50) },
+        kind: Kind::Int { default: 0, min: Some(-20), max: Some(20) },
     },
     Setting {
         key: "group:groupbar:text_padding",
         label: "Title horizontal padding",
         help: "Space either side of a title.",
-        kind: Kind::Int { default: 0, min: Some(0), max: Some(100) },
+        kind: Kind::Int { default: 0, min: Some(0), max: Some(22) },
     },
     Setting {
         key: "group:groupbar:text_color",
@@ -912,7 +924,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "group:groupbar:rounding",
         label: "Indicator corner radius",
         help: "How rounded the active-tab indicator is.",
-        kind: Kind::Int { default: 1, min: Some(0), max: Some(50) },
+        kind: Kind::Int { default: 1, min: Some(0), max: Some(40) },
     },
     Setting {
         key: "group:groupbar:rounding_power",
@@ -924,7 +936,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "group:groupbar:gradient_rounding",
         label: "Background corner radius",
         help: "How rounded the tab backgrounds are.",
-        kind: Kind::Int { default: 2, min: Some(0), max: Some(50) },
+        kind: Kind::Int { default: 2, min: Some(0), max: Some(40) },
     },
     Setting {
         key: "group:groupbar:gradient_rounding_power",
@@ -948,13 +960,13 @@ pub const SETTINGS: &[Setting] = &[
         key: "group:groupbar:gaps_in",
         label: "Gap between tabs",
         help: "Space between neighbouring tab backgrounds.",
-        kind: Kind::Int { default: 2, min: Some(0), max: Some(50) },
+        kind: Kind::Int { default: 2, min: Some(0), max: Some(20) },
     },
     Setting {
         key: "group:groupbar:gaps_out",
         label: "Gap below the tabs",
         help: "Space between the tab strip and the window.",
-        kind: Kind::Int { default: 2, min: Some(0), max: Some(50) },
+        kind: Kind::Int { default: 2, min: Some(0), max: Some(20) },
     },
     Setting {
         key: "group:groupbar:keep_upper_gap",
@@ -984,14 +996,14 @@ pub const SETTINGS: &[Setting] = &[
         key: "group:groupbar:priority",
         label: "Decoration priority",
         help: "Where the tab strip sits relative to other window decorations.",
-        kind: Kind::Int { default: 3, min: Some(0), max: Some(10) },
+        kind: Kind::Int { default: 3, min: Some(0), max: Some(6) },
     },
     // ---- cursor ----
     Setting {
         key: "cursor:inactive_timeout",
         label: "Hide after",
         help: "Seconds of stillness before the cursor hides. 0 never hides it.",
-        kind: Kind::Float { default: 0.0, min: Some(0.0), max: Some(600.0) },
+        kind: Kind::Float { default: 0.0, min: Some(0.0), max: Some(20.0) },
     },
     Setting {
         key: "cursor:hide_on_key_press",
@@ -1051,13 +1063,13 @@ pub const SETTINGS: &[Setting] = &[
         key: "cursor:min_refresh_rate",
         label: "Minimum refresh rate",
         help: "Lowest refresh rate to hold while the above is active, in Hz.",
-        kind: Kind::Int { default: 24, min: Some(1), max: Some(500) },
+        kind: Kind::Int { default: 24, min: Some(10), max: Some(500) },
     },
     Setting {
         key: "cursor:hotspot_padding",
         label: "Edge padding",
         help: "Keep the cursor this many pixels away from screen edges.",
-        kind: Kind::Int { default: 0, min: Some(0), max: Some(100) },
+        kind: Kind::Int { default: 0, min: Some(0), max: Some(20) },
     },
     Setting {
         key: "cursor:no_warps",
@@ -1099,7 +1111,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "cursor:zoom_factor",
         label: "Zoom",
         help: "Magnify the screen around the cursor. 1.0 is no zoom.",
-        kind: Kind::Float { default: 1.0, min: Some(1.0), max: Some(20.0) },
+        kind: Kind::Float { default: 1.0, min: Some(1.0), max: Some(10.0) },
     },
     Setting {
         key: "cursor:zoom_rigid",

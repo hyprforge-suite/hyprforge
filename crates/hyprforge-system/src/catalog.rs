@@ -191,7 +191,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "misc:initial_workspace_token_timeout",
         label: "How long to wait for it",
         help: "Seconds a window has to appear before it opens wherever you are instead.",
-        kind: Kind::Int { default: 10, min: Some(0), max: Some(600) },
+        kind: Kind::Int { default: 10, min: Some(1), max: Some(600) },
     },
     Setting {
         key: "misc:size_limits_tiled",
@@ -247,7 +247,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "misc:render_unfocused_fps",
         label: "Background frame rate",
         help: "Frame rate cap for windows rendering while unfocused.",
-        kind: Kind::Int { default: 15, min: Some(1), max: Some(240) },
+        kind: Kind::Int { default: 15, min: Some(1), max: Some(120) },
     },
     // ---- misc: lock screen ----
     Setting {
@@ -272,7 +272,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "misc:lockdead_screen_delay",
         label: "Lock failure delay",
         help: "Milliseconds before the emergency screen appears if the lock screen dies.",
-        kind: Kind::Int { default: 1000, min: Some(0), max: Some(60_000) },
+        kind: Kind::Int { default: 1000, min: Some(0), max: Some(5000) },
     },
     // ---- misc: appearance of Hyprland's own bits ----
     Setting {
@@ -328,7 +328,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "misc:anr_missed_pings",
         label: "How long before warning",
         help: "Missed responses before an app is called frozen.",
-        kind: Kind::Int { default: 5, min: Some(1), max: Some(100) },
+        kind: Kind::Int { default: 5, min: Some(1), max: Some(20) },
     },
     Setting {
         key: "misc:disable_scale_notification",
@@ -455,7 +455,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "binds:scroll_event_delay",
         label: "Scroll shortcut delay",
         help: "Milliseconds after a scroll shortcut before scrolling reaches the app again.",
-        kind: Kind::Int { default: 300, min: Some(0), max: Some(5000) },
+        kind: Kind::Int { default: 300, min: Some(0), max: Some(2000) },
     },
     Setting {
         key: "binds:drag_threshold",
@@ -565,7 +565,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "render:fp16_sdr_tf",
         label: "16-bit SDR transfer function",
         help: "Which transfer function the 16-bit buffer uses for ordinary content.",
-        kind: Kind::Int { default: 0, min: Some(0), max: Some(10) },
+        kind: Kind::Int { default: 0, min: Some(0), max: Some(1) },
     },
     Setting {
         key: "render:keep_unmodified_copy",
