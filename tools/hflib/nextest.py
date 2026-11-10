@@ -45,9 +45,48 @@ def base_args(workspace: Path | None = None) -> list[str]:
     return ["--workspace"]
 
 
+# The build, described once per `hf` run and reused by every later listing.
+#
+# A plain `nextest list` asks cargo whether the build is current, which
+# costs ~700 ms even when it is; the classification check lists ~30 times
+# (every tier, every gate), so it spent 18 s of a 60 s `check --fast`
+# asking the same question. Given cargo's metadata and the binaries list
+# up front, nextest only reads the binaries: ~70 ms a listing, the same
+# tests found (checked against every tier's count, 2026-11-09). Kept for
+# this process only, never on disk between runs — a later build would
+# make it describe binaries that are not there any more.
+_reuse: dict[str, tuple[Path, Path]] = {}
+
+
+def _reused(workspace: Path | None) -> list[str]:
+    key = str(workspace or ROOT)
+    if key not in _reuse:
+        cwd = workspace or ROOT
+        out = ROOT / "target" / "hf" / "listing" / (workspace.name if workspace else "workspace")
+        out.mkdir(parents=True, exist_ok=True)
+        cargo_meta, binaries = out / "cargo-metadata.json", out / "binaries-metadata.json"
+        m = run(["cargo", "metadata", "--format-version", "1"], cwd=cwd, env=cargo_env(), timeout=BUILD)
+        b = run(
+            ["cargo", "nextest", "list", *base_args(workspace), "--list-type", "binaries-only", "--message-format", "json"],
+            cwd=cwd,
+            env=cargo_env(),
+            timeout=BUILD,
+        )
+        if not (m.ok and b.ok):
+            raise RuntimeError(f"describing the build failed:\n{(m.out if not m.ok else b.out)[-2000:]}")
+        # Each is the last line; cargo's build chatter comes before it.
+        cargo_meta.write_text(m.out.strip().splitlines()[-1])
+        binaries.write_text(b.out.strip().splitlines()[-1])
+        _reuse[key] = (cargo_meta, binaries)
+    cargo_meta, binaries = _reuse[key]
+    return ["--cargo-metadata", str(cargo_meta), "--binaries-metadata", str(binaries)]
+
+
 def listing(profile: str, ignored: bool, expr: str | None = None, workspace: Path | None = None) -> list[str]:
     """`binary-id test-name` for every test the profile (and expr) selects."""
-    cmd = ["cargo", "nextest", "list", *base_args(workspace), "-P", profile, "--message-format", "json"]
+    # No build arguments with reused metadata: nextest refuses them, since
+    # the metadata already settled what was built and with which features.
+    cmd = ["cargo", "nextest", "list", *_reused(workspace), "-P", profile, "--message-format", "json"]
     if ignored:
         cmd += ["--run-ignored", "only"]
     if expr:

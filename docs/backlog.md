@@ -210,9 +210,6 @@ Open work Claude can do unattended. Nothing here blocks a release.
 - [check] **Media's model view, live.** Drag to rotate and pan has never been
   exercised with a real pointer, and view3d's `--screenshot` was not
   carried over. *Added 2026-09-26.*
-- [chore] **Time `hf check` against what it replaced.** `check.sh` was never
-  timed, so "lighter" is measured on one side only (a warm
-  `hf check --fast` is 102 s). *Added 2026-10-11.*
 - [chore] **Pixel tests for the video and 3D panes.** Media's still picture is
   now drawn and read back in tests, but the video and model panes are
   `shader` widgets, which `iced_tiny_skia` doesn't draw, and CI has no
@@ -273,6 +270,16 @@ Parked on purpose — written down so they are not lost, not scheduled.
 Landed items, each with what closed it, kept for two weeks and then
 pruned — git history has the rest.
 
+- **`hf check` timed against what it replaced**: only `check.sh`'s tier 1
+  could be timed — it had no fast mode, and its tier 2 changed the live
+  session, which is now forbidden. Warm, 2026-11-09: check.sh's tier-1
+  commands (clippy, rustdoc, `cargo test --workspace`, notif) 41 s;
+  `hf check --fast` 58–62 s, of which nextest's tests are 24 s (`cargo
+  test`'s were 38 s). The difference was newer checks, mostly test
+  classification at 18 s — ~30 `nextest list` calls each asking cargo
+  whether the build was current. Listing from build metadata described
+  once per run took it to 2.6 s (same counts; made to fail once on
+  purpose). *Added 2026-10-11.* *Done 2026-11-09.*
 - **`hf hyprland up --for-lock`**: always a fresh disposable instance, and it
   prints the exact `hyprforge-lock --display …` command; `hf hyprland
   unlock` clears a crashed lock on that instance only. Docs, CLAUDE.md and
