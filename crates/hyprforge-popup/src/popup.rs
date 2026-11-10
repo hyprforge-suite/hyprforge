@@ -511,7 +511,7 @@ impl<A: PopupApp + 'static> Popup<A> {
     ///
     /// Takes the connection rather than opening one so a caller can
     /// point it at a nested compositor for testing — see
-    /// `crates/hyprforge-lock/testing/nested.sh`; a popup like this takes
+    /// `tools/hf hyprland up`; a popup like this takes
     /// exclusive keyboard focus, which is exactly the kind of thing
     /// CLAUDE.md says never to point at the session you're using.
     pub fn run(connection: Connection, placement: Placement, app: A, theme: Theme) -> Result<Outcome<A::Outcome>, PopupError> {

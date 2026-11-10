@@ -6,6 +6,8 @@
   tools/hf lint                    the static checks only (no build of tests)
   tools/hf test <tier> [-- ARGS]   one tier: unit, live, visible, disposable, root, manual
   tools/hf hyprland up|down|status the disposable nested Hyprland
+  tools/hf hyprland up --for-lock  a fresh one, and the command that locks it
+  tools/hf hyprland unlock         clear a crashed lock screen on it
   tools/hf sandbox                 shipped units, verified, and self-tests under their sandbox
   tools/hf land <component> [--next]   push a component, then stage its pin
   tools/hf release X.Y.Z [--execute]   the two-phase release (dry run by default)
@@ -53,8 +55,9 @@ def main(argv: list[str]) -> int:
     t.add_argument("--unattended-ok", action="store_true", help="disposable: start without a terminal (never from a background agent)")
 
     h = sub.add_parser("hyprland", help="the disposable nested Hyprland")
-    h.add_argument("action", choices=["up", "down", "status"])
+    h.add_argument("action", choices=["up", "down", "status", "unlock"])
     h.add_argument("--unattended-ok", action="store_true")
+    h.add_argument("--for-lock", action="store_true", help="up: always a fresh instance, and print the lock command")
 
     sub.add_parser("sandbox", help="shipped units, and self-tests under their own sandbox")
 
@@ -84,7 +87,13 @@ def main(argv: list[str]) -> int:
     if a.command == "test":
         return testing.test(a.tier, keep=a.keep, unattended_ok=a.unattended_ok, extra=passthrough)
     if a.command == "hyprland":
-        {"up": lambda: hyprland.up(unattended_ok=a.unattended_ok), "down": hyprland.down, "status": hyprland.status}[a.action]()
+        up = hyprland.up_for_lock if a.for_lock else hyprland.up
+        {
+            "up": lambda: up(unattended_ok=a.unattended_ok),
+            "down": hyprland.down,
+            "status": hyprland.status,
+            "unlock": hyprland.unlock,
+        }[a.action]()
         return 0
     if a.command == "sandbox":
         from hflib import sandbox

@@ -5,9 +5,7 @@ it goes for the DRM device, which the session already holds, and dies
 with `CBackend::create() failed`. So the disposable instance is a nested
 one — a window in the session — made as safe as that can be:
 
-  - at most one, named by its config file `hf-disposable.lua`, which
-    `crates/hyprforge-lock/testing/nested.sh` (it kills anything whose
-    command line says `nested.lua`) cannot mistake for its own;
+  - at most one, named by its config file `hf-disposable.lua`;
   - a hard lifetime: it runs under `timeout`, so a run that dies leaves
     a compositor that ends itself within fifteen minutes;
   - found by pid and command line, never `pkill -f` (CLAUDE.md), and
@@ -227,6 +225,40 @@ def up(unattended_ok: bool = False) -> dict:
     if errors and errors != "no errors":
         print(f"  its config reports errors, which every reload test will trip on:\n{errors}")
     return s
+
+
+def up_for_lock(unattended_ok: bool = False) -> dict:
+    """A fresh instance for the lock screen, and the command to lock it.
+
+    Always fresh: a lock client killed while holding the lock leaves the
+    compositor locked — by design, a lock screen that let go on a signal
+    would be useless — and painted with Hyprland's "lockscreen app died"
+    screen. Starting over is the clean way back before every attempt;
+    `hf hyprland unlock` is the other.
+
+    This replaced `crates/hyprforge-lock/testing/nested.sh`, which kept a
+    second nested instance with its own config and its own way of being
+    found.
+    """
+    if state():
+        down()
+    s = up(unattended_ok=unattended_ok)
+    print("  lock it, against the fake backend (never real PAM — faillock is at three):")
+    print(f"    ./target/debug/hyprforge-lock --display {s['wl_socket']} --fake-password hunter2 --type-in hunter2")
+    print("  Do not also export WAYLAND_DISPLAY: --fake-password refuses the display")
+    print("  the process would have used anyway, which is what keeps it off the session.")
+    print("  Locked and stuck: tools/hf hyprland unlock")
+    return s
+
+
+def unlock() -> None:
+    """Clears a crashed lock screen on the disposable instance — and only
+    there: the session's is never touched from here."""
+    s = state()
+    if not s:
+        raise SystemExit("no disposable Hyprland is running; there is nothing to unlock")
+    out = run(["hyprctl", "--instance", s["signature"], "eval", "hl.clear_crashed_lockscreen()"], timeout=10)
+    print(out.out.strip() or "cleared")
 
 
 def _start_daemons(s: dict, work: Path) -> dict:

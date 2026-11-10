@@ -207,9 +207,6 @@ Open work Claude can do unattended. Nothing here blocks a release.
   tray, and starting a second one to trace breaks the one-instance rule.
   `sudo strace -c -f -p $(pidof hyprforge-trayd)` for a minute, or
   `perf` installed. *Added 2026-10-17.*
-- [chore] **`hf hyprland up --for-lock`.** The tooling plan had the disposable
-  instance replace `crates/hyprforge-lock/testing/nested.sh`; the lock
-  screen still uses the script. *Added 2026-10-11.*
 - [check] **Media's model view, live.** Drag to rotate and pan has never been
   exercised with a real pointer, and view3d's `--screenshot` was not
   carried over. *Added 2026-09-26.*
@@ -276,6 +273,12 @@ Parked on purpose — written down so they are not lost, not scheduled.
 Landed items, each with what closed it, kept for two weeks and then
 pruned — git history has the rest.
 
+- **`hf hyprland up --for-lock`**: always a fresh disposable instance, and it
+  prints the exact `hyprforge-lock --display …` command; `hf hyprland
+  unlock` clears a crashed lock on that instance only. Docs, CLAUDE.md and
+  the skill point at it; `nested.sh` stays for the lock's own repository,
+  which has no `tools/hf`. Not yet run: it needs a terminal, so its first
+  use is the user's. *Added 2026-10-11.* *Done 2026-11-09.*
 - **A Keyboard screen for the suite's own bindings**: Settings' App
   shortcuts page (Settings `next`) lists Files' and Media's actions as each
   installed app describes them (`--list-keys`, `hyprforge_keys::listing`;

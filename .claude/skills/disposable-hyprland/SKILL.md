@@ -62,12 +62,14 @@ failure path. Do not also export `WAYLAND_DISPLAY`: `--fake-password`
 refuses a display the process would have used anyway, which is what
 stops it locking the real session with a known password.
 
-A lock client killed while holding the lock leaves the instance locked
-by design. Recover with `hyprctl --instance <sig> eval
-'hl.clear_crashed_lockscreen()'`, or ask the user for `tools/hf hyprland
-down` + `up`. `crates/hyprforge-lock/testing/nested.sh` is the older way
-and still works; it kills anything whose command line says `nested.lua`,
-never `hf-disposable.lua`.
+For the lock screen, the user runs `tools/hf hyprland up --for-lock`: always
+a fresh instance, and it prints the exact `hyprforge-lock --display …`
+command. A lock client killed while holding the lock leaves the instance
+locked by design; recover with `tools/hf hyprland unlock` (it clears the
+crashed lock on the disposable instance only), or another `--for-lock`.
+`crates/hyprforge-lock/testing/nested.sh` is for the lock's own
+repository, which has no `tools/hf`; it kills anything whose command
+line says `nested.lua`, never `hf-disposable.lua`.
 
 ## The greeter
 

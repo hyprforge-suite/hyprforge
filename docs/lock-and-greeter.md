@@ -105,17 +105,19 @@ host. The failure message names the file to fix.
 refuses to start without an explicit `--display` for that reason.
 
 ```
-./crates/hyprforge-lock/testing/nested.sh        # nested Hyprland on wayland-2
-./target/debug/hyprforge-lock --display wayland-2 \
+tools/hf hyprland up --for-lock        # a fresh nested Hyprland; prints its display
+./target/debug/hyprforge-lock --display <the one it printed> \
     --fake-password hunter2 --type-in hunter2
 ```
 
-Run `nested.sh` before *every* attempt. A lock client killed while
-holding the lock leaves the session locked with nothing left to unlock
-it — that is the design, not a bug, and it is what makes writing your own
-lock screen reasonable rather than reckless. Restarting the nested
-compositor is the clean way back; the other is
-`hyprctl --instance <N> eval 'hl.clear_crashed_lockscreen()'`. Killing
+Run it before *every* attempt: it always starts a fresh instance. A lock
+client killed while holding the lock leaves the compositor locked with
+nothing left to unlock it — that is the design, not a bug, and it is what
+makes writing your own lock screen reasonable rather than reckless.
+Starting over is the clean way back; the other is `tools/hf hyprland
+unlock` (`hl.clear_crashed_lockscreen()` on that instance, never the
+session's). In the lock's own repository, without `tools/hf`,
+`./testing/nested.sh` does the same on `wayland-2`. Killing
 only the child starts another one (see "When it crashes, it starts
 again" below); to abandon a test lock, kill the supervisor first.
 

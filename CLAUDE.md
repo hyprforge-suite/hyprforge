@@ -616,11 +616,12 @@ the repository, not after being told it.
 **Never point the lock screen at the live session.** `--fake-password` is
 compiled out of release builds entirely, and in debug builds refuses a display
 the process would have connected to anyway. Test against a nested compositor:
-`./crates/hyprforge-lock/testing/nested.sh`, then `--display wayland-2`. Run
-that script before *every* attempt — a lock client killed while holding the lock
-leaves the session locked by design, and restarting the nested compositor is the
-clean way back (`hyprctl --instance N eval 'hl.clear_crashed_lockscreen()'` is
-the other).
+`tools/hf hyprland up --for-lock`, from a terminal, which prints the
+`--display` to use. Run it before *every* attempt — it always starts a fresh
+instance, because a lock client killed while holding the lock leaves the
+compositor locked by design (`tools/hf hyprland unlock` is the other way back).
+`crates/hyprforge-lock/testing/nested.sh` is the same thing for someone working
+in the lock's own repository, which has no `tools/hf`.
 
 **Never test wrong passwords against real PAM.** `pam_faillock` is active here
 at three attempts, so two typos lock the *account*, which is far worse than a

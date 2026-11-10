@@ -20,7 +20,7 @@
 //! necessarily the one with the newest directory timestamp. `hyprctl
 //! instances -j` is asked instead, and its `wl_socket` field is matched
 //! against `$WAYLAND_DISPLAY` when it's set, so a test run from inside
-//! a nested compositor (see `crates/hyprforge-lock/testing/nested.sh`)
+//! a nested compositor (see `tools/hf hyprland up`)
 //! checks that nested instance and not whichever one happens to be
 //! logged in on this machine.
 
