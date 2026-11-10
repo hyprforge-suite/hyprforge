@@ -38,12 +38,16 @@ left, and move an item back to its section if it stops.
   every Writes block behind one Advanced → Show config names switch
   (`src/prefs.rs`); Reset only on a written value that is not the
   default; no "live" badge, a Desktop sidebar group, "Search settings";
-  Keybinds rows are keys + action with Edit/Delete on hover and the
-  enable switch in the editor. Left, page by page with the user: plain
-  labels ("Pseudo-tile window", "Focus window in direction", "Layout
-  rules", "Custom keymap file", "dwindle"), rare options behind "More",
-  Window rules' rows (Up/Down/Edit/Delete and a toggle on each), bright
-  accent toggles, warning paragraphs. *Added 2026-11-08.*
+  Keybinds and Window rules rows are what they do (bind labels with
+  their argument, rules in words via `rule_summary`) with Edit/Delete on
+  hover, the on/off switch in the editor, and rules reordered by drag;
+  plain catalog labels and choice names; rare Keyboard options under
+  More. Left: the pages not yet walked with the user (Displays, Power,
+  Network, Bluetooth, Default apps, Animations, Idle, Session, Advanced's
+  own options, Appearance, Tray, Set up); bright accent toggles and
+  warning paragraphs; "Every window" rules whose effects the summary
+  cannot name yet; Chrome web-app ids (`chrome-…-Default`) shown by
+  their app name from the desktop file. *Added 2026-11-08.*
   *Started 2026-11-09.*
 
 ## Needs you
