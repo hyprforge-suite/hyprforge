@@ -2404,6 +2404,7 @@ name = "hyprforge-keys"
 version = "0.1.15"
 dependencies = [
  "thiserror 2.0.19",
+ "toml_edit",
 ]
 
 [[package]]
@@ -2680,6 +2681,7 @@ dependencies = [
  "hyprforge-core",
  "hyprforge-ecosystem",
  "hyprforge-input",
+ "hyprforge-keys",
  "hyprforge-look",
  "hyprforge-lua-import",
  "hyprforge-mime",

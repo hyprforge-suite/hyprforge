@@ -54,11 +54,15 @@
 //! file* is fine to print; a key the user pressed is not.
 
 pub mod combo;
+#[cfg(feature = "edit")]
+pub mod edit;
 pub mod keymap;
+pub mod listing;
 pub mod merge;
 pub mod press;
 
 pub use combo::{Combo, ComboError, Key, Modifiers};
 pub use keymap::{BareKeys, Bindable, Keymap, Resolved};
+pub use listing::{ListedAction, Listing};
 pub use merge::Problem;
 pub use press::KeyPress;

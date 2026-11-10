@@ -23,3 +23,13 @@ description = "The suite's keyboard grammar: one Combo parser, a Keymap generic 
 # whose leafness is conditional is not a leaf.
 [dependencies]
 thiserror.workspace = true
+toml_edit = { workspace = true, optional = true }
+
+[features]
+# Changing one `[keys]` entry of a hand-written file (`edit`), for the two
+# places that do it — Files' Preferences and Settings' Keyboard page. Off
+# by default, so the grammar itself stays a leaf. Unlike the iced case
+# above, cargo unifying this across a workspace is harmless: it adds a
+# module and the one crate Files already builds, and changes nothing for
+# code that does not call it.
+edit = ["dep:toml_edit"]

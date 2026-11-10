@@ -30,6 +30,19 @@ pub type Resolved = hyprforge_keys::Resolved<Action>;
 /// has a search box a bare letter goes into.
 pub const BARE_KEYS: hyprforge_keys::BareKeys = hyprforge_keys::BareKeys::ReservedForTyping;
 
+/// What `hyprforge-files --list-keys` prints: every action, its label and
+/// its shipped keys, and the file a rebinding goes in — so Settings'
+/// Keyboard page can offer Files' keys without linking against Files.
+/// See `hyprforge_keys::listing`.
+pub fn listing() -> hyprforge_keys::Listing {
+    hyprforge_keys::Listing::of(
+        "Files",
+        &hyprforge_paths::files_config_toml_path().display().to_string(),
+        BARE_KEYS,
+        crate::action::Action::label,
+    )
+}
+
 /// The shipped bindings.
 ///
 /// A free function rather than `Keymap::defaults()`: the shared type takes
@@ -41,6 +54,18 @@ pub fn defaults() -> Keymap {
 
 #[cfg(test)]
 mod tests {
+    /// Settings shows exactly this, so every action is in it under the id
+    /// the config file uses, and it reads back whole.
+    #[test]
+    fn the_key_listing_names_every_action_and_reads_back() {
+        let listing = listing();
+        let read = hyprforge_keys::Listing::parse(&listing.render().unwrap()).unwrap();
+        assert_eq!(read, listing);
+        assert_eq!(read.actions.len(), crate::action::Action::all().len());
+        assert_eq!(read.bare, hyprforge_keys::BareKeys::ReservedForTyping);
+    }
+
+
     use super::*;
     use std::collections::HashMap;
 
