@@ -89,6 +89,12 @@ pub struct MimeDb {
     removed: std::collections::BTreeMap<String, Vec<String>>,
     /// Which icon names each type has — see [`icons`].
     icons: icons::Icons,
+    /// `StartupWMClass=`, lowercased, to the entry that claims it: the
+    /// window class an entry's windows carry when it is not the entry's
+    /// own name. Held here rather than on [`App`] because `App` is built
+    /// by hand downstream, and a new field there breaks every one of
+    /// those — see [`MimeDb::app_for_window`].
+    wm_classes: std::collections::BTreeMap<String, String>,
 }
 
 impl MimeDb {
@@ -139,6 +145,9 @@ impl MimeDb {
                 }
                 if let Ok(text) = std::fs::read_to_string(&path) {
                     if let Some(app) = apps::parse_entry(&path, &text, &apps::on_path) {
+                        if let Some(class) = apps::startup_wm_class(&text) {
+                            db.wm_classes.entry(class.to_lowercase()).or_insert_with(|| id.clone());
+                        }
                         db.entries.insert(id, app);
                     }
                 }
@@ -372,6 +381,30 @@ impl MimeDb {
     pub fn app(&self, id: &str) -> Option<&App> {
         self.entries.get(id)
     }
+
+    /// The application a window belongs to, from the window's class.
+    ///
+    /// On Wayland a class is the app id, and the app id is the entry's
+    /// file name — exactly, or in another case (`Steam` is
+    /// `steam.desktop`). A window whose class is not its entry's name
+    /// says which entry is its with `StartupWMClass=`: X11 programs, and
+    /// launchers that wrap another program. Asked in that order, so an
+    /// entry named for the class wins over one that only claims it.
+    ///
+    /// `None` is "nothing installed answers to this", not an error: the
+    /// window may belong to something uninstalled since, or a rule may
+    /// name an app this machine never had.
+    pub fn app_for_window(&self, class: &str) -> Option<&App> {
+        let class = class.trim();
+        if class.is_empty() {
+            return None;
+        }
+        let wanted = format!("{class}.desktop");
+        self.entries
+            .get(&wanted)
+            .or_else(|| self.entries.values().find(|a| a.id.eq_ignore_ascii_case(&wanted)))
+            .or_else(|| self.wm_classes.get(&class.to_lowercase()).and_then(|id| self.entries.get(id)))
+    }
 }
 
 /// One application that could open a type, and why it is offered.
@@ -509,6 +542,32 @@ mod tests {
         fs::write(&mimeapps, "[Default Applications]\nmodel/3mf=fstl.desktop\n").unwrap();
         let db = MimeDb::load_from(&[data], &[mimeapps]);
         (dir, db)
+    }
+
+    #[test]
+    fn a_window_is_traced_to_its_entry_by_name_then_by_startup_class() {
+        let dir = tempfile::tempdir().unwrap();
+        let apps = dir.path().join("data/applications");
+        fs::create_dir_all(&apps).unwrap();
+        fs::write(apps.join("steam.desktop"), "[Desktop Entry]\nName=Steam\nExec=sh\n").unwrap();
+        fs::write(
+            apps.join("com.github.hluk.copyq.desktop"),
+            "[Desktop Entry]\nName=CopyQ\nExec=sh\n",
+        )
+        .unwrap();
+        // An X11 program whose windows are `Bambu Studio`, not the entry's name.
+        fs::write(
+            apps.join("BambuStudio.desktop"),
+            "[Desktop Entry]\nName=Bambu Studio\nExec=sh\nStartupWMClass=bambu-studio\n",
+        )
+        .unwrap();
+        let db = MimeDb::load_from(&[dir.path().join("data")], &[]);
+        let name = |class: &str| db.app_for_window(class).map(|a| a.name.as_str());
+        assert_eq!(name("com.github.hluk.copyq"), Some("CopyQ"));
+        assert_eq!(name("Steam"), Some("Steam"), "the class in another case");
+        assert_eq!(name("bambu-studio"), Some("Bambu Studio"), "by StartupWMClass");
+        assert_eq!(name("chrome-abc-Default"), None, "nothing installed answers to it");
+        assert_eq!(name(""), None);
     }
 
     #[test]

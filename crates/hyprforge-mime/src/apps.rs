@@ -87,6 +87,25 @@ pub fn parse_entry(path: &Path, text: &str, is_installed: &dyn Fn(&str) -> bool)
     })
 }
 
+/// `StartupWMClass=` from an entry's `[Desktop Entry]` group: the window
+/// class its windows carry, when that is not the entry's own name.
+pub fn startup_wm_class(text: &str) -> Option<&str> {
+    let mut in_entry = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        if in_entry {
+            if let Some(("StartupWMClass", value)) = line.split_once('=') {
+                return Some(value.trim()).filter(|v| !v.is_empty());
+            }
+        }
+    }
+    None
+}
+
 /// The program an `Exec=` line runs, before its arguments. Quoted
 /// because a path with a space in it is allowed to be.
 fn first_word(exec: &str) -> Option<&str> {
