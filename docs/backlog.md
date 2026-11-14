@@ -89,23 +89,15 @@ someone watching the screen. Ranked by what each one unblocks.
   Proof is closing it both ways (last tab, titlebar ×) repeatedly with a
   drag done first, then `coredumpctl list hyprforge-files` showing
   nothing new, and the window still closing at once. *Added 2026-10-17.*
-- [decision] **Settings: a bar along the bottom for actions.** The user,
-  2026-11-13: "a bar along the bottom for like apply and other action
-  buttons". Proposed: no page-wide Apply (Settings saves each change as
-  it is made), but a bar that pins page actions that scroll away (Window
-  rules' Add rule and Import), holds the confirmations that already
-  exist (Displays' Keep changes / Revert, Set up's Apply N), and shows
-  "Saved · Undo" after a change; hidden on a page with nothing for it.
-  Waiting on a mockup of Window rules and Displays with it.
-  *Added 2026-11-13.*
-- [decision] **Settings: a sidebar that collapses.** The user, 2026-11-13:
-  "it would be nice if we could collapse the sidebar". Files, Media and
-  procman hide theirs with `hyprforge_ui::widgets::sidebar_toggle`;
-  Settings has none (`SIDEBAR_WIDTH`, `src/main.rs`). Proposed: collapse
-  to a strip of the pages' icons, a name on hover and a dot for a badge,
-  as a mode of `nav_sidebar` so procman's tabs get it too; remembered,
-  and automatic on a narrow window. The alternative is hiding it outright
-  like Files. *Added 2026-11-13.*
+- [decision] **Settings: "Saved · Undo" after a change.** The user asked
+  2026-11-13 for "a bar along the bottom for like apply and other action
+  buttons". Most of it was there: pages that hold changes back already
+  pin a Discard / Apply bar under the page while something waits
+  (`pending_bar`), and whole-page buttons sit beside the title — Window
+  rules' moved there 2026-11-13. What is left is the one new idea: after
+  an instant save, the bar shows "Saved · Undo" for a few seconds. Each
+  module would need its last write kept to undo it; the user's call
+  whether it is worth that. *Added 2026-11-13.*
 - [decision] **The NVIDIA card is held awake by its power setting.**
   `/sys/bus/pci/devices/0000:01:00.0/power/control` is `on`, which
   disables runtime power management outright, though the driver runs
@@ -295,6 +287,11 @@ Parked on purpose — written down so they are not lost, not scheduled.
 Landed items, each with what closed it, kept for two weeks and then
 pruned — git history has the rest.
 
+- **Settings' sidebar collapses to icons**: the header's sidebar button
+  swaps it for `hyprforge_ui::widgets::nav_rail` (ed69929), names on
+  hover and a badge as a dot, remembered in `settings-app.toml` (Settings
+  fbf1ca0 on `next`). Not done: collapsing by itself on a narrow window —
+  left out until someone wants it. *Added 2026-11-13.* *Done 2026-11-13.*
 - **Pixel tests for the video and 3D panes**: `hyprforge-viewer/tests/
   film_pixels.rs` draws a four-colour frame through the film shader and
   reads each quadrant back; `model_pixels.rs` draws a cube and checks the
