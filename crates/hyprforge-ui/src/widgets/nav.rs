@@ -77,6 +77,83 @@ pub fn nav_sidebar<'a, Message: Clone + 'a>(groups: Vec<NavGroup<'a, Message>>, 
         .into()
 }
 
+/// How wide a [`nav_rail`] is: one mark, with room around it for the
+/// selection fill to read as a square rather than a line.
+pub const NAV_RAIL_WIDTH: f32 = 56.0;
+
+/// The sidebar collapsed: the same `groups`, as their marks alone down a
+/// narrow strip, a gap where each group's label was.
+///
+/// A row's name moves to a tooltip, and its badge becomes a dot at the
+/// mark's corner — a count is unreadable at this size, and "there is
+/// something here" is all a collapsed sidebar has room to say. An item
+/// with no mark shows the first letter of its name, so nothing in the
+/// sidebar disappears when it collapses.
+///
+/// The same groups as [`nav_sidebar`], so an app collapses its sidebar by
+/// choosing which of the two to call, and the two can never list
+/// different places.
+pub fn nav_rail<'a, Message: Clone + 'a>(groups: Vec<NavGroup<'a, Message>>, scale: FontScale) -> Element<'a, Message> {
+    let side = density::row_height(scale) + spacing::XS;
+    let mut nav = column![].spacing(spacing::MD).align_x(iced::Alignment::Center);
+    for group in groups {
+        let mut col = column![].spacing(1.0).align_x(iced::Alignment::Center);
+        for item in group.items {
+            col = col.push(rail_item(item, side, scale));
+        }
+        nav = nav.push(col);
+    }
+    container(scrollable(container(nav).center_x(Length::Fill).padding([spacing::MD, 0.0])).height(Length::Fill))
+        .width(Length::Fixed(NAV_RAIL_WIDTH))
+        .height(Length::Fill)
+        .style(|_t: &iced::Theme| container::Style { background: Some(Background::Color(surface::sidebar())), ..container::Style::default() })
+        .into()
+}
+
+/// One square of a [`nav_rail`]: the mark, its name on hover, a dot for a
+/// badge.
+fn rail_item<'a, Message: Clone + 'a>(item: NavItem<'a, Message>, side: f32, scale: FontScale) -> Element<'a, Message> {
+    let selected = item.selected;
+    let mark = item.mark.unwrap_or_else(|| {
+        let initial: String = item.label.chars().take(1).collect();
+        scaled_text(initial, density::ROW_TEXT_BASE * 0.9, scale).color(theme::text()).into()
+    });
+    let square = button(container(mark).center_x(Length::Fill).center_y(Length::Fill))
+        .width(Length::Fixed(side))
+        .height(Length::Fixed(side))
+        .padding(0)
+        .style(move |t: &iced::Theme, status| selectable_row_style(t, status, selected))
+        .on_press(item.on_press);
+    let square: Element<'a, Message> = if item.badge.is_some() {
+        let dot_side = scale.apply(6.0);
+        // The text colour on the selected square, the accent elsewhere: an
+        // accent dot on the accent selection fill would vanish into it.
+        let dot_color = if selected { theme::text() } else { crate::color::to_iced(theme::active().accent) };
+        let dot = container(Space::new().width(Length::Fixed(dot_side)).height(Length::Fixed(dot_side))).style(
+            move |_t: &iced::Theme| container::Style {
+                background: Some(Background::Color(dot_color)),
+                border: Border { radius: (dot_side / 2.0).into(), ..Border::default() },
+                ..container::Style::default()
+            },
+        );
+        iced::widget::stack![
+            square,
+            container(dot).width(Length::Fixed(side)).height(Length::Fixed(side)).align_right(Length::Fixed(side)).align_top(Length::Fixed(side)).padding(spacing::XS + 2.0),
+        ]
+        .into()
+    } else {
+        square.into()
+    };
+    let name = container(scaled_text(item.label, density::ROW_TEXT_BASE * 0.85, scale).color(theme::text()))
+        .padding([spacing::XS, spacing::SM])
+        .style(|_t: &iced::Theme| container::Style {
+            background: Some(Background::Color(surface::card())),
+            border: Border { radius: density::inner_radius().into(), width: 1.0, color: surface::card_border() },
+            ..container::Style::default()
+        });
+    iced::widget::tooltip(square, name, iced::widget::tooltip::Position::Right).gap(spacing::SM).into()
+}
+
 /// The sidebar's show/hide control, at the far left of a header where
 /// the sidebar begins: the sidebar mark in a square, filled while the
 /// sidebar shows — the "filled means on" idiom, so it states what is
