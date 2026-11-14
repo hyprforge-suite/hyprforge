@@ -209,18 +209,19 @@ Open work Claude can do unattended. Nothing here blocks a release.
 - [check] **Media's model view, live.** Drag to rotate and pan has never been
   exercised with a real pointer, and view3d's `--screenshot` was not
   carried over. *Added 2026-09-26.*
-- [feature] **A screenshot tool, like Flameshot.** A new component: drag out a
-  region (or pick a window or an output) over a frozen frame, then mark
-  it up in place — arrows, boxes, text, highlight, blur and numbered
-  steps — and copy, save or pin it. The suite has nothing here; today
-  it's grim and slurp, which have no editing step. Built on the layer
-  shell and `wlr-screencopy`, and themed like everything else. Large.
-  *Added 2026-10-12.*
 
 ## Ideas
 
 Parked on purpose — written down so they are not lost, not scheduled.
 
+- **A screenshot tool, like Flameshot.** A new component: drag out a
+  region (or pick a window or an output) over a frozen frame, then mark
+  it up in place — arrows, boxes, text, highlight, blur and numbered
+  steps — and copy, save or pin it. The suite has nothing here; today
+  it's grim and slurp, which have no editing step. Built on the layer
+  shell and `wlr-screencopy`, and themed like everything else. Large. Parked
+  2026-11-13: "I am not ready for the screen shot tool I would prefer to
+  polish what we have". *Added 2026-10-12.*
 - **The procman Overview canvas in the theme's derived colours.** The
   2026-10-18 design canvas (https://claude.ai/artifact/CUua1ZXovfS2c8sHksC5Em)
   draws fixed hex values; procman now builds artboard C for real and takes
