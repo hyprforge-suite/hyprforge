@@ -214,6 +214,14 @@ Open work Claude can do unattended. Nothing here blocks a release.
 
 Parked on purpose — written down so they are not lost, not scheduled.
 
+- **A disk manager, `hyprforge-disks`.** The user, 2026-11-13: "another
+  item I would like to get on the list is like a disk manager". What
+  GNOME Disks and GParted do: every drive and its partitions drawn to
+  scale, SMART health, format, partition, resize, encrypt, and disk
+  images. The vision's Disk Utility row (`docs/design/vision.md`);
+  `hyprforge-volumes` already speaks UDisks2 for Files (mount, eject,
+  unlock), so it starts from there. Parked behind polishing what exists.
+  *Added 2026-11-13.*
 - **A screenshot tool, like Flameshot.** A new component: drag out a
   region (or pick a window or an output) over a frozen frame, then mark
   it up in place — arrows, boxes, text, highlight, blur and numbered
@@ -228,8 +236,8 @@ Parked on purpose — written down so they are not lost, not scheduled.
   its colours from the Theme, so the canvas is history unless it is used
   for the next design round. *Added 2026-10-18.*
 - **The vision's unbuilt components.** Users and time (accountsservice,
-  timedated), a bar to replace waybar (and be the tray host), Disk
-  Utility, Notepad, Calculator, Calendar — `docs/design/vision.md`.
+  timedated), a bar to replace waybar (and be the tray host),
+  Notepad, Calculator, Calendar — `docs/design/vision.md`.
   Audio is under Needs you. *Added 2026-10-11.*
 - **Settings' "needs a backend" list.** Network's IP/DNS panel and
   throughput graph, Power's 24-hour chart and charge limit, a live
