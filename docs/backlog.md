@@ -159,11 +159,10 @@ someone watching the screen. Ranked by what each one unblocks.
   phase 3 leaves writing back to someone's original as a decision
   nobody has made. Decide, or remove the dead control.
   *Added 2026-10-11.*
-- [decision] **OK to delete two leftovers?** A stale agent worktree
-  (`.claude/worktrees/agent-ab5de03282eb204ef`, 2.8 GB, fully merged,
-  clean) and the suite repository's `files-phones` branch on GitHub
-  (fully merged). Nothing would be lost; deleting is the user's say.
-  *Added 2026-10-11.*
+- [decision] **OK to delete the `files-phones` branch?** On the suite
+  repository's GitHub, fully merged; nothing would be lost, deleting is
+  the user's say. (The stale agent worktree listed beside it is already
+  gone, checked 2026-11-13.) *Added 2026-10-11.*
 - [chore] **The AUR.** No account yet: on 2026-10-16 the AUR was not accepting
   signups, so this waits on them. When there is one, push the latest
   tag's render only (`packaging/aur/hyprforge/`, the commands
