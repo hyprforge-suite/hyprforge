@@ -45,9 +45,9 @@ left, and move an item back to its section if it stops.
   More. Left: the pages not yet walked with the user (Displays, Power,
   Network, Bluetooth, Default apps, Animations, Idle, Session, Advanced's
   own options, Appearance, Tray, Set up); bright accent toggles and
-  warning paragraphs; "Every window" rules whose effects the summary
-  cannot name yet; Chrome web-app ids (`chrome-…-Default`) shown by
-  their app name from the desktop file. *Added 2026-11-08.*
+  warning paragraphs. Window rules finished 2026-11-13 (Settings
+  a4ad1fa on `next`, `MimeDb::app_for_window` b210c16): apps by their
+  installed names, every effect in words. *Added 2026-11-08.*
   *Started 2026-11-09.*
 
 ## Needs you
@@ -206,6 +206,11 @@ Open work Claude can do unattended. Nothing here blocks a release.
   tray, and starting a second one to trace breaks the one-instance rule.
   `sudo strace -c -f -p $(pidof hyprforge-trayd)` for a minute, or
   `perf` installed. *Added 2026-10-17.*
+- [chore] **Procman names apps through `MimeDb::app_for_window`.**
+  `app_history::entry` is the same lookup without `StartupWMClass=`, so
+  an X11 app (Bambu Studio) shows its class. Swap it for the library's
+  once 0.1.16 is on crates.io (`hyprforge-mime` b210c16).
+  *Added 2026-11-13.*
 - [check] **Media's model view, live.** Drag to rotate and pan has never been
   exercised with a real pointer, and view3d's `--screenshot` was not
   carried over. *Added 2026-09-26.*
