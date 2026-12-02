@@ -83,12 +83,57 @@ Every size is a ratio to `theme::BASE_TEXT_SIZE` at 100% scale, so a user at
 125% gets taller rows rather than clipped text. Never write a pixel height
 into an app.
 
+**Two densities, one per process.** `Density::Compact` is what Files, Media
+and the process manager draw, and what a process gets if it never calls
+`density::init`: every number in the Compact column below is today's. The heights, radii
+and type bases are pinned by
+`compact_reproduces_every_number_it_had_before_density_existed`; a row's
+text sizes, padding, stripe and gap, the dot and the `row_field` cap by the
+tests in `layout.rs` and `widgets.rs`.
+`Density::Comfortable` is the Settings app's look. `init` is first-call-wins,
+like `theme::init`; `active` reads it. The functions below keep their
+signatures and answer for the density in force, so a widget Settings already
+calls takes the new size without a call site changing. Tests that need
+Comfortable use `density::testing::with`, a thread-local that cannot race
+the rest of the binary.
+
+| Size | Compact | Comfortable |
+|---|---|---|
+| `field_height` | 28 | 36 |
+| `glyph_button` | 26 | 36 |
+| `control_height` (new): a dropdown, field, button and segmented track | = `field_height` | 36 |
+| `control_width` of `ControlWidth::{S, M, L}` (new) | 120 / 240 / 360 | 120 / 240 / 360 |
+| `setting_row_height` | 52 | 64 |
+| `sidebar_row_height` (new) | row + `spacing::XS` = 32 | 40 |
+| `row_gutter` (new): where the "changes waiting" dot lives | 0 | 14 |
+| `inner_radius` | rounding x 1/2 = 6 | rounding x 2/3 = 8 |
+| `nested_radius` | inner x 2/3 = 4 | rounding x 1/2 = 6 |
+| `outer_radius`, `card_radius`, `row_height`, `bar_height` | unchanged | unchanged |
+| `page_title_size` (new, unscaled) | 20 | 28, on a 34 line |
+| `VALUE_TEXT_BASE` (new): values, hints, control text | n/a | 14 |
+| `CONTENT_COLUMN_MAX` (new) | n/a | 760 |
+| a setting row's label / hint (unscaled) | 13.5 / 11.7 | 15 / 14 |
+| `status_dot` | 7 | 6 |
+| `section_label` | spaced capitals, dim, 11.05 | as written, 14 semibold, text colour |
+| `setting_row`, `setting_list` | striped, 2 apart | no stripe, a `theme::hairline` between rows |
+| `row_field` cap | 340 | `control_width` L (360) |
+
 | Function | What |
 |---|---|
-| `ROW_TEXT_BASE`, `META_TEXT_BASE`, `SECTION_LABEL_BASE` | the type ramp: content, metadata, section labels |
+| `ROW_TEXT_BASE`, `META_TEXT_BASE`, `SECTION_LABEL_BASE`, `VALUE_TEXT_BASE` | the type ramp: content, metadata, section labels, values |
 | `row_height`, `setting_row_height`, `SETTING_ROW_GAP` | a list row; a Settings row, and the gap between them |
-| `bar_height`, `field_height`, `glyph_button` | the header bar, a field in it, a square icon button |
+| `bar_height`, `field_height`, `glyph_button`, `control_height` | the header bar, a field in it, a square icon button, a control in a row |
 | `outer_radius` → `card_radius` → `inner_radius` → `nested_radius` | the radius ladder, each a fixed fraction of `rounding`: window, card, control, control-inside-a-control |
+
+In Comfortable the dot hangs in a 14px gutter to the left of the content
+column: a list's own left edge is one `row_gutter` left of the column, its
+hairlines start at the column, and a label sits 4 further in, with 12 above
+and below its text (a one-line row is the 64 floor). So a page's heading and
+anything else in the column aligns with the hairline, one gutter in from the
+list's edge, and `page_heading` must indent by `row_gutter`.
+
+`theme::spacing::MS` (12) is the step between `SM` and `MD` the suite kept
+writing as `SM + XS`; `theme::hairline` is `card_border` at 55%.
 
 ## Marks: `glyph`
 
@@ -114,7 +159,7 @@ Each is `hyprforge_ui::widgets::<name>`.
 | Under a field | `anchored` (an `Anchored`): hangs one element under another, at its width, as an overlay; placed from the anchor's own layout, because a window cannot ask where a widget landed. `suggestions` (of `Suggestion` rows): the list that hangs there, with a heading line, an empty message and the shared row look |
 | Controls | `toggle` and `toggle_style`, `value_slider`, `stepped_slider` with `step_index`, `slider_style`, `segmented`, `segmented_choice`, `segment_style` with `SegmentLook`, `dropdown_style`, `dropdown_menu_style`, `tri_state` |
 | Buttons | `primary_button`, `secondary_button`, `danger_button` |
-| Layout | `section`, `divider`, `vertical_divider`, `split_handle` (a draggable `vertical_divider`, `SPLIT_HANDLE_WIDTH` wide; `split_ratio` is where a drag leaves it), `row_field`, `page_header`, `setting_list`, `setting_row`, `setting_row_style`, `hero_card`, `status_dot`, `pending_bar`, `pending_label` |
+| Layout | `section`, `divider`, `vertical_divider`, `split_handle` (a draggable `vertical_divider`, `SPLIT_HANDLE_WIDTH` wide; `split_ratio` is where a drag leaves it), `row_field`, `page_header`, `setting_list`, `setting_row`, `SettingRow` (the same row built a part at a time), `setting_row_style`, `hero_card`, `status_dot`, `pending_bar`, `pending_label` |
 | Navigation | `nav_sidebar` (of `NavGroup`s of `NavItem`s) and `nav_row`: an app's places down its left side, grouped under spaced-caps labels, each an optional mark, its name and an optional badge, the chosen one in the selection fill — Settings' pages and the process manager's tabs. `nav_rail`: the same groups collapsed to a `NAV_RAIL_WIDTH` strip of their marks, the name in a tooltip and a badge as a dot (Settings' collapsed sidebar). `sidebar_toggle`: the show/hide square, filled while it shows |
 | Panels | `panel_tabs`: words across a docked panel's top, the chosen one over an accent underline. `fact_row` and `fact`: a dim label at a fixed width and its value beside it, so a panel's values line up (Files' Properties inspector). `stat_tile`: the same fact as a figure — dim label, the figure at 18, a dim note, no card — for a grid of a few facts read at a glance; `warn` puts the figure in the warning colour (Processes' Performance page) |
 | Badges | `chip` (something the system says about a row, in a state colour), `removable_chip` (something the person typed and can take back: neutral, with a ×), `keycap` |

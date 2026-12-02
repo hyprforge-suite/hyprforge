@@ -282,25 +282,12 @@ where
 #[cfg(test)]
 mod tests {
 
-    /// Draws `element` at `w`×`h` logical pixels, at this machine's 1.6
-    /// output scale, on black, and returns which *physical* pixels got
-    /// any ink — through iced's own renderer with tiny-skia inside.
-    const SCALE: f32 = 1.6;
+    use super::super::testing::{ink as paint, lit, SCALE};
 
+    /// Which *physical* pixels of `element`, drawn at `w`×`h` logical
+    /// pixels, got any ink — the shared rig in `widgets::testing`.
     fn ink(element: Element<'_, ()>, w: u32, h: u32) -> Vec<bool> {
-        use iced_runtime::user_interface::{Cache, UserInterface};
-        let mut renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(iced::Font::DEFAULT, Pixels(16.0)));
-        let size = Size::new(w as f32, h as f32);
-        let mut ui = UserInterface::build(element, size, Cache::default(), &mut renderer);
-        ui.draw(&mut renderer, &iced::Theme::Dark, &iced::advanced::renderer::Style { text_color: Color::WHITE }, iced::mouse::Cursor::Unavailable);
-        let iced::Renderer::Secondary(mut skia) = renderer else { unreachable!() };
-        let (pw, ph) = ((w as f32 * SCALE) as u32, (h as f32 * SCALE) as u32);
-        let mut pixmap = tiny_skia::Pixmap::new(pw, ph).unwrap();
-        let mut mask = tiny_skia::Mask::new(pw, ph).unwrap();
-        skia.draw(&mut pixmap.as_mut(), &mut mask, &iced_tiny_skia::graphics::Viewport::with_physical_size(Size::new(pw, ph), SCALE), &[Rectangle::with_size(size)], Color::BLACK);
-        // Drawn text borrows from the tree: only now may it go.
-        drop(ui);
-        pixmap.data().chunks_exact(4).map(|px| px[0] > 60).collect()
+        lit(&paint(element, w, h))
     }
 
     /// A descender hangs below a font's line box: at a line height of 1.0

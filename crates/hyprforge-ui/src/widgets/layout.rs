@@ -2,15 +2,16 @@
 //! card that leads it, and the bar that holds unapplied changes.
 
 use super::{config_line, primary_button, scaled_text, secondary_button, Tint};
-use crate::density;
+use crate::density::{self, Density};
 use crate::theme::{self, spacing, surface, FontScale};
 use iced::widget::{column, container, row, text::IntoFragment, Column, Container, Space};
 use iced::{Background, Border, Element, Length};
 
 // --- the page header -------------------------------------------------------
 
-/// A page title's size at 100%.
-const PAGE_TITLE_BASE: f32 = 20.0;
+/// A page title's line in Comfortable, at 100%: a 28px title in a 34px
+/// line, so the line under it sits where the design drew it.
+const PAGE_TITLE_LINE_COMFORTABLE: f32 = 34.0;
 
 /// A page's title, with a short mono line beside it saying what the page
 /// is talking to or what it found — `NetworkManager`,
@@ -23,9 +24,14 @@ pub fn page_header<'a, Message: 'a>(
     subtitle: Option<String>,
     scale: FontScale,
 ) -> Element<'a, Message> {
-    let title = scaled_text(title, PAGE_TITLE_BASE, scale)
+    let mut title = scaled_text(title, density::page_title_size(), scale)
         .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
         .color(theme::text());
+    if density::active() == Density::Comfortable {
+        title = title.line_height(iced::widget::text::LineHeight::Absolute(
+            scale.apply(PAGE_TITLE_LINE_COMFORTABLE).into(),
+        ));
+    }
     let mut header = row![title].spacing(spacing::SM + spacing::XS).align_y(iced::Alignment::Center);
     if let Some(subtitle) = subtitle {
         header = header.push(config_line(subtitle, scale));
@@ -41,10 +47,53 @@ pub fn page_header<'a, Message: 'a>(
 pub const SETTING_ROW_GAP: f32 = 2.0;
 
 /// A stack of [`setting_row`]s, [`SETTING_ROW_GAP`] apart.
+///
+/// In Comfortable there is no gap and no fill: a [`theme::hairline`]
+/// lies between neighbouring rows instead, and none above the first or
+/// below the last.
+///
+/// The list's own left edge is one [`density::row_gutter`] left of the
+/// page's content column: the "changes waiting" dot hangs in that gutter.
+/// The hairline starts after it, at the column's edge, and a row's label
+/// sits 4px further in. So a heading, or anything else in the column,
+/// aligns with the hairline, one gutter in from the list's edge.
 pub fn setting_list<'a, Message: 'a>(
     rows: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Column<'a, Message> {
-    column(rows).spacing(SETTING_ROW_GAP).width(Length::Fill)
+    match density::active() {
+        Density::Compact => column(rows).spacing(SETTING_ROW_GAP).width(Length::Fill),
+        Density::Comfortable => {
+            // A list is not given a scale, so the hairline's indent (the
+            // gutter) uses the theme's, the way `row_field` reads it. The
+            // rows are given theirs: the two agree whenever a page passes
+            // the theme's scale, as every page does.
+            let scale = FontScale(theme::active().font_scale);
+            let mut list = column![].width(Length::Fill);
+            for (at, row) in rows.into_iter().enumerate() {
+                if at > 0 {
+                    list = list.push(hairline(density::row_gutter(scale)));
+                }
+                list = list.push(row);
+            }
+            list
+        }
+    }
+}
+
+/// One pixel of [`theme::hairline`], `indent` in from the left.
+fn hairline<'a, Message: 'a>(indent: f32) -> Element<'a, Message> {
+    container(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fixed(1.0))
+            .style(|_t: &iced::Theme| container::Style {
+                background: Some(Background::Color(theme::hairline())),
+                ..container::Style::default()
+            }),
+    )
+    .padding(iced::Padding { left: indent, ..iced::Padding::ZERO })
+    .width(Length::Fill)
+    .into()
 }
 
 /// The fill of the row at `index` in a stack: every even row striped,
@@ -64,7 +113,32 @@ pub fn setting_row_style(index: usize) -> container::Style {
 /// A dim second line under a row's label — what the setting does, or
 /// the config line it writes (use [`config_line`] for the latter).
 pub fn hint_text<'a>(content: impl IntoFragment<'a>, scale: FontScale) -> iced::widget::Text<'a> {
-    super::meta_text(content, density::META_TEXT_BASE * 0.9, scale)
+    super::meta_text(content, hint_size_for(density::active()), scale)
+}
+
+/// A hint's text size, **unscaled**: 11.7 in Compact, 14 in Comfortable.
+fn hint_size_for(density: Density) -> f32 {
+    match density {
+        Density::Compact => density::META_TEXT_BASE * 0.9,
+        Density::Comfortable => density::VALUE_TEXT_BASE,
+    }
+}
+
+/// A row's label size, **unscaled**: 13.5 in Compact, 15 in Comfortable.
+fn label_size_for(density: Density) -> f32 {
+    match density {
+        Density::Compact => density::ROW_TEXT_BASE * 0.9,
+        Density::Comfortable => density::ROW_TEXT_BASE,
+    }
+}
+
+/// A row's padding either side, at 100%: 14 in Compact, 4 in Comfortable,
+/// where the left gutter is added in front.
+fn row_padding_for(density: Density) -> f32 {
+    match density {
+        Density::Compact => 14.0,
+        Density::Comfortable => 4.0,
+    }
 }
 
 /// One setting: its label on the left (with an optional hint under it),
@@ -79,6 +153,9 @@ pub fn hint_text<'a>(content: impl IntoFragment<'a>, scale: FontScale) -> iced::
 /// At least [`density::setting_row_height`] tall, so a page of one-line
 /// rows keeps a steady rhythm, and taller when a hint needs the room —
 /// never clipped to fit.
+///
+/// In Comfortable `index` is ignored: no stripe, because [`setting_list`]
+/// draws a hairline between rows instead.
 pub fn setting_row<'a, Message: 'a>(
     index: usize,
     label: impl IntoFragment<'a>,
@@ -86,33 +163,105 @@ pub fn setting_row<'a, Message: 'a>(
     control: impl Into<Element<'a, Message>>,
     scale: FontScale,
 ) -> Element<'a, Message> {
-    let mut left = column![scaled_text(label, density::ROW_TEXT_BASE * 0.9, scale).color(theme::text())]
-        .spacing(2.0);
+    let mut row = SettingRow::new(label, scale).control(control).striped(index);
     if let Some(hint) = hint {
-        left = left.push(hint);
+        row = row.hint(hint);
     }
-    // The floor: a strut as tall as the least row, so the row can grow
-    // past it but never shrink below it. iced's container has a maximum
-    // height and no minimum.
-    //
-    // One pixel wide, not zero. Measured: with a zero-width strut every
-    // row came out 37px — the height of the tallest control — as though
-    // the strut were not there, and at one pixel they are the 52 asked
-    // for. Do not "tidy" it back to zero. It sits beside the label with
-    // no spacing of its own, or the row's gap would indent every label.
-    let strut = Space::new()
-        .width(Length::Fixed(1.0))
-        .height(Length::Fixed(density::setting_row_height(scale)));
-    let label = row![strut, left.width(Length::Fill)].align_y(iced::Alignment::Center);
-    container(
-        row![label.width(Length::Fill), control.into()]
-            .spacing(spacing::MD)
-            .align_y(iced::Alignment::Center),
-    )
-    .padding([0.0, scale.apply(14.0)])
-    .width(Length::Fill)
-    .style(move |_t: &iced::Theme| setting_row_style(index))
-    .into()
+    row.into()
+}
+
+/// One setting row, built a part at a time: the form [`setting_row`]
+/// takes positionally, for a caller that has a hint or a control to add
+/// only sometimes.
+pub struct SettingRow<'a, Message> {
+    label: iced::widget::Text<'a>,
+    hint: Option<Element<'a, Message>>,
+    control: Option<Element<'a, Message>>,
+    index: usize,
+    scale: FontScale,
+}
+
+impl<'a, Message: 'a> SettingRow<'a, Message> {
+    /// A row saying `label`, with no hint and no control yet.
+    pub fn new(label: impl IntoFragment<'a>, scale: FontScale) -> Self {
+        Self {
+            label: scaled_text(label, label_size_for(density::active()), scale).color(theme::text()),
+            hint: None,
+            control: None,
+            index: 1,
+            scale,
+        }
+    }
+
+    /// A dim line under the label.
+    pub fn hint(mut self, hint: impl Into<Element<'a, Message>>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// What the row sets, at its right end.
+    pub fn control(mut self, control: impl Into<Element<'a, Message>>) -> Self {
+        self.control = Some(control.into());
+        self
+    }
+
+    /// Where the row sits in a Compact stack: even rows are striped.
+    /// Comfortable ignores it. A row built with [`SettingRow::new`] alone
+    /// is clear, as [`row_field`](super::row_field) always was.
+    fn striped(mut self, index: usize) -> Self {
+        self.index = index;
+        self
+    }
+}
+
+impl<'a, Message: 'a> From<SettingRow<'a, Message>> for Element<'a, Message> {
+    fn from(setting: SettingRow<'a, Message>) -> Self {
+        let SettingRow { label, hint, control, index, scale } = setting;
+        let density = density::active();
+        let mut left = column![label].spacing(2.0);
+        if let Some(hint) = hint {
+            left = left.push(hint);
+        }
+        // The floor: a strut as tall as the least row, so the row can grow
+        // past it but never shrink below it. iced's container has a maximum
+        // height and no minimum.
+        //
+        // One pixel wide, not zero. Measured: with a zero-width strut every
+        // row came out 37px — the height of the tallest control — as though
+        // the strut were not there, and at one pixel they are the 52 asked
+        // for. Do not "tidy" it back to zero. It sits beside the label with
+        // no spacing of its own, or the row's gap would indent every label.
+        //
+        // The strut is the floor less the padding above and below, so a
+        // one-line row is exactly the floor and a taller one is its text
+        // plus the padding.
+        let vertical = scale.apply(row_padding_vertical_for(density));
+        let strut = Space::new()
+            .width(Length::Fixed(1.0))
+            .height(Length::Fixed(density::setting_row_height(scale) - 2.0 * vertical));
+        // The gutter goes inside the label's own row, which has no
+        // spacing, and not beside it in the row that does: it is part of
+        // where the label starts, not a third thing the row spaces out.
+        // Compact has none, and an empty space would still be a child.
+        let mut label = row![].align_y(iced::Alignment::Center);
+        let gutter = density::row_gutter(scale);
+        if gutter > 0.0 {
+            label = label.push(Space::new().width(Length::Fixed(gutter)));
+        }
+        let label = label.push(strut).push(left.width(Length::Fill));
+        let mut line = row![].spacing(spacing::MD).align_y(iced::Alignment::Center);
+        line = line.push(label.width(Length::Fill));
+        if let Some(control) = control {
+            line = line.push(control);
+        }
+        let row = container(line)
+            .padding([vertical, scale.apply(row_padding_for(density))])
+            .width(Length::Fill);
+        match density {
+            Density::Compact => row.style(move |_t: &iced::Theme| setting_row_style(index)).into(),
+            Density::Comfortable => row.into(),
+        }
+    }
 }
 
 // --- the hero card ---------------------------------------------------------
@@ -147,7 +296,7 @@ pub fn hero_card<'a, Message: 'a>(
 
 /// A small filled circle in `tint` — "connected", "pending", "muted".
 pub fn status_dot<'a, Message: 'a>(tint: Tint, scale: FontScale) -> Element<'a, Message> {
-    let side = scale.apply(7.0);
+    let side = scale.apply(status_dot_side_for(density::active()));
     let color = tint.iced();
     container(Space::new())
         .width(Length::Fixed(side))
@@ -158,6 +307,23 @@ pub fn status_dot<'a, Message: 'a>(tint: Tint, scale: FontScale) -> Element<'a, 
             ..container::Style::default()
         })
         .into()
+}
+
+/// A Comfortable row's padding above and below its text, at 100%: 12
+/// (`spacing::MS`), the design's `padding: 12px 4px`. Compact has none.
+fn row_padding_vertical_for(density: Density) -> f32 {
+    match density {
+        Density::Compact => 0.0,
+        Density::Comfortable => spacing::MS,
+    }
+}
+
+/// A status dot's diameter at 100%: 7 in Compact, 6 in Comfortable.
+fn status_dot_side_for(density: Density) -> f32 {
+    match density {
+        Density::Compact => 7.0,
+        Density::Comfortable => 6.0,
+    }
 }
 
 // --- pending changes -------------------------------------------------------
@@ -246,5 +412,133 @@ mod tests {
         assert_eq!(pending_label(1), "1 pending change");
         assert_eq!(pending_label(2), "2 pending changes");
         assert_eq!(pending_label(0), "0 pending changes");
+    }
+
+    use super::super::testing::{ink, ink_box, measure, SCALE};
+
+    fn empty_row(index: usize) -> Element<'static, ()> {
+        setting_row(index, "Label", None, Space::new().width(Length::Fixed(10.0)), FontScale::default())
+    }
+
+    /// The text sizes and the dot a Compact row has always had.
+    #[test]
+    fn compact_rows_keep_the_text_sizes_and_the_dot_they_had() {
+        assert_eq!(hint_size_for(Density::Compact), 11.7);
+        assert_eq!(label_size_for(Density::Compact), 13.5);
+        assert_eq!(row_padding_for(Density::Compact), 14.0);
+        assert_eq!(status_dot_side_for(Density::Compact), 7.0);
+        assert_eq!(SETTING_ROW_GAP, 2.0);
+        assert_eq!(density::page_title_size(), 20.0);
+    }
+
+    #[test]
+    fn comfortable_text_is_15_for_a_label_and_14_for_a_hint() {
+        assert_eq!(hint_size_for(Density::Comfortable), 14.0);
+        assert_eq!(label_size_for(Density::Comfortable), 15.0);
+        assert_eq!(row_padding_for(Density::Comfortable), 4.0);
+        assert_eq!(status_dot_side_for(Density::Comfortable), 6.0);
+    }
+
+    /// Compact: rows 52 apart less the gap, with the gap between them,
+    /// and the stripe on the first. The numbers Files' preferences draw.
+    #[test]
+    fn a_compact_list_is_striped_with_a_gap_and_no_hairlines() {
+        let list: Element<'_, ()> = setting_list([empty_row(0), empty_row(1)]).into();
+        let mut list = list;
+        assert_eq!(measure(&mut list, 400.0).height, 52.0 + SETTING_ROW_GAP + 52.0);
+        let pixels = ink(list, 400, 120);
+        let at = |y: f32| {
+            let (x, y) = ((200.0 * SCALE) as usize, (y * SCALE) as usize);
+            let i = (y * pixels.width() as usize + x) * 4;
+            pixels.data()[i..i + 3].to_vec()
+        };
+        assert_ne!(at(26.0), at(26.0 + 54.0), "the first row is striped and the second is clear");
+    }
+
+    #[test]
+    fn a_comfortable_list_has_hairlines_between_rows_and_no_stripes() {
+        density::testing::with(Density::Comfortable, || {
+            let mut list: Element<'_, ()> = setting_list([empty_row(0), empty_row(1), empty_row(2)]).into();
+            // Three 64px rows and two 1px hairlines: no gap besides.
+            assert_eq!(measure(&mut list, 400.0).height, 3.0 * 64.0 + 2.0);
+            let pixels = ink(list, 400, 220);
+            let w = pixels.width() as usize;
+            let pixel = |x: f32, y: f32| {
+                let i = (((y * SCALE) as usize) * w + (x * SCALE) as usize) * 4;
+                pixels.data()[i..i + 3].to_vec()
+            };
+            // The middle of each row, clear of its label and its control.
+            assert_eq!(pixel(200.0, 32.0), pixel(200.0, 32.0 + 65.0), "row 0 and row 1 share a background");
+            assert_eq!(pixel(200.0, 32.0), vec![0, 0, 0], "and it is the page's, not a stripe");
+            // The hairline between them is drawn, and indented by the
+            // gutter: nothing at the left edge, ink past it.
+            let line_y = 64.5;
+            assert_ne!(pixel(200.0, line_y), vec![0, 0, 0], "a hairline between rows 0 and 1");
+            assert_eq!(pixel(4.0, line_y), vec![0, 0, 0], "starting at the label, not the edge");
+            // And none above the first row.
+            assert_eq!(pixel(200.0, 0.5), vec![0, 0, 0]);
+        });
+    }
+
+    #[test]
+    fn a_comfortable_row_is_64_tall_and_grows_for_a_hint_rather_than_clipping_it() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let mut plain = empty_row(0);
+            assert_eq!(measure(&mut plain, 400.0).height, 64.0);
+
+            let tall_hint: Element<'_, ()> = Space::new().height(Length::Fixed(90.0)).into();
+            let mut with_hint: Element<'_, ()> =
+                SettingRow::new("Label", scale).hint(tall_hint).control(Space::new()).into();
+            let height = measure(&mut with_hint, 400.0).height;
+            assert!(height >= 90.0 + 15.0, "the row is {height}: the hint was clipped to fit");
+            // And the label is drawn: the rig is not blind.
+            let lit = ink_box(&ink(with_hint, 400, 160));
+            assert!(lit.is_some(), "the rig drew nothing, so it would prove nothing");
+        });
+    }
+
+    fn label_ink_left(density: Density) -> f32 {
+        density::testing::with(density, || {
+            // Index 1: clear in Compact, so the ink is the label's alone.
+            let row: Element<'_, ()> = setting_row(1, "Label", None, Space::new(), FontScale::default());
+            ink_box(&ink(row, 300, 70)).expect("the rig drew nothing").x
+        })
+    }
+
+    /// The left gutter is where the "changes waiting" dot will go.
+    #[test]
+    fn a_comfortable_label_starts_after_the_gutter() {
+        let at = label_ink_left(Density::Comfortable);
+        assert!((17.0..24.0).contains(&at), "label ink starts at {at}: 4 padding + 14 gutter expected");
+    }
+
+    /// The row was rebuilt through `SettingRow`; its Compact layout must
+    /// still start the label at the 14px padding, with no gutter.
+    #[test]
+    fn a_compact_label_starts_at_the_row_padding() {
+        let at = label_ink_left(Density::Compact);
+        assert!((14.0..20.0).contains(&at), "label ink starts at {at}: 14 padding expected");
+    }
+
+    /// The design's `padding: 12px 4px`: a row whose text is taller than
+    /// the floor gets 12 above and below it, and a one-line row stays at
+    /// the floor.
+    #[test]
+    fn a_comfortable_row_with_a_hint_has_12_above_and_below_its_text() {
+        density::testing::with(Density::Comfortable, || {
+            let make = || -> Element<'static, ()> {
+                SettingRow::new("Label", FontScale::default())
+                    .hint(hint_text("one\ntwo\nthree", FontScale::default()))
+                    .control(Space::new())
+                    .into()
+            };
+            let mut measured = make();
+            let height = measure(&mut measured, 300.0).height;
+            assert!(height > 64.0, "three hint lines should outgrow the floor: {height}");
+            let lit = ink_box(&ink(make(), 300, height.ceil() as u32)).expect("the rig drew nothing");
+            assert!(lit.y >= 12.0 - 1.0, "ink starts {} from the top", lit.y);
+            assert!(height - (lit.y + lit.height) >= 12.0 - 1.0, "ink ends {} from the bottom", height - (lit.y + lit.height));
+        });
     }
 }

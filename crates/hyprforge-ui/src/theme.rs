@@ -8,6 +8,9 @@ pub mod spacing {
     pub const XS: f32 = 4.0;
     /// Between closely related elements within one row or group.
     pub const SM: f32 = 8.0;
+    /// Between `SM` and `MD`: the gap the suite kept writing as
+    /// `SM + XS` — a mark and its label, the two halves of a row.
+    pub const MS: f32 = 12.0;
     /// The default gap between rows and between a card's edge and its
     /// content — reach for this one unless a specific case argues
     /// otherwise.
@@ -174,6 +177,21 @@ pub fn row_tint() -> Color {
     }
 }
 
+/// How opaque the line between two Comfortable rows is.
+const HAIRLINE_ALPHA: f32 = 0.55;
+
+/// The thin line between two rows of a list that has no stripes.
+///
+/// [`surface::card_border`] made translucent, the way [`row_tint`] is and
+/// for the same reason: it has to read on a card and on the window root
+/// alike, and a fixed grey chosen for one is a visible step on the other.
+pub fn hairline() -> Color {
+    Color {
+        a: HAIRLINE_ALPHA,
+        ..surface::card_border()
+    }
+}
+
 /// The monospace font for anything shown as it is written — a config
 /// line, a key, a value.
 ///
@@ -280,6 +298,16 @@ mod palette_tests {
         assert_eq!(mono_font_for(""), iced::Font::MONOSPACE);
         assert_eq!(mono_font_for("   "), iced::Font::MONOSPACE);
         assert_eq!(mono_font_for("Hack"), iced::Font::with_name("Hack"));
+    }
+
+    /// The line between rows is the border colour made translucent — not
+    /// a new grey, and not opaque: it sits on a card and on the root.
+    #[test]
+    fn the_hairline_is_the_border_colour_made_translucent() {
+        let line = hairline();
+        let border = surface::card_border();
+        assert_eq!((line.r, line.g, line.b), (border.r, border.g, border.b));
+        assert_eq!(line.a, 0.55);
     }
 
     /// An app that never calls `init` must render, not panic. The lock

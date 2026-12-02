@@ -24,6 +24,8 @@ mod scrim;
 mod selection;
 mod split;
 mod suggestions;
+#[cfg(test)]
+pub(crate) mod testing;
 mod wheel_zoom;
 
 pub use anchor::{anchored, Anchored};
@@ -38,7 +40,7 @@ pub use controls::{
 pub use field::{inset_field_style, inset_input_style, search_field, token_field};
 pub use layout::{
     hero_card, hint_text, page_header, pending_bar, pending_label, setting_list, setting_row,
-    setting_row_style, status_dot, SETTING_ROW_GAP,
+    setting_row_style, status_dot, SettingRow, SETTING_ROW_GAP,
 };
 pub use marquee::{band_rect, edge_scroll, marquee, Marquee};
 pub use menu::{context_menu, menu_item_style, menu_overlay, menu_padding, menu_separator_height, menu_size, place_menu, pointer, MenuRow, MENU_SEPARATOR, MENU_WIDTH};
@@ -166,6 +168,9 @@ pub fn row_field<'a, Message: 'a>(
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let scale = FontScale(theme::active().font_scale);
+    // The cap is the widest control a row takes: 340 in Compact, and in
+    // Comfortable width L, so a form's right edge meets the rows' above.
+    let cap = row_field_cap(crate::density::active(), scale);
     setting_row(
         1,
         label,
@@ -176,11 +181,21 @@ pub fn row_field<'a, Message: 'a>(
         // Displays' Advanced section drew as a sliver a few pixels wide.
         // A switch or a button still sits at the row's right end.
         container(control.into())
-            .max_width(CONTROL_MAX_WIDTH)
+            .max_width(cap)
             .width(Length::Fill)
             .align_x(iced::alignment::Horizontal::Right),
         scale,
     )
+}
+
+/// The widest `row_field`'s control grows: 340 in Compact, width L in
+/// Comfortable.
+fn row_field_cap(density: crate::density::Density, scale: FontScale) -> f32 {
+    use crate::density::{control_width, ControlWidth, Density};
+    match density {
+        Density::Compact => CONTROL_MAX_WIDTH,
+        Density::Comfortable => control_width(ControlWidth::L, scale),
+    }
 }
 
 fn primary_style(theme: &Theme, status: button::Status) -> button::Style {
@@ -367,6 +382,16 @@ pub fn confirm_dialog<'a, Message: Clone + 'a>(
 
 #[cfg(test)]
 mod tests {
+    /// `row_field`'s cap as Files' and the Settings forms have always
+    /// had it, and the one Comfortable moves to.
+    #[test]
+    fn a_compact_row_field_caps_at_340_and_a_comfortable_one_at_width_l() {
+        use crate::density::Density;
+        assert_eq!(row_field_cap(Density::Compact, FontScale::default()), 340.0);
+        assert_eq!(row_field_cap(Density::Compact, FontScale(1.5)), 340.0);
+        assert_eq!(row_field_cap(Density::Comfortable, FontScale::default()), 360.0);
+    }
+
     use super::*;
 
     /// Pointing at Apply must not paint it the colour of Delete. It did,

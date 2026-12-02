@@ -5,7 +5,7 @@
 //! *selected*, and nothing else is ever purple — so there must be exactly
 //! one copy of each.
 
-use crate::density;
+use crate::density::{self, Density};
 use crate::theme::{self, surface, FontScale};
 use iced::widget::{button, Text};
 use iced::{Background, Border};
@@ -109,8 +109,26 @@ pub fn spaced_caps(title: &str) -> String {
 ///
 /// Small and dim, because a heading is a signpost rather than something
 /// to read: findable when looked for, invisible when not.
+///
+/// In Comfortable it is not a signpost but a heading: the title as
+/// written, 14 semibold, in the text colour. Spaced capitals are the
+/// Compact look and [`spaced_caps`] itself is unchanged.
 pub fn section_label<'a>(title: &str, scale: FontScale) -> Text<'a> {
-    super::meta_text(spaced_caps(title), density::SECTION_LABEL_BASE, scale)
+    match density::active() {
+        Density::Compact => super::meta_text(section_label_content(Density::Compact, title), density::SECTION_LABEL_BASE, scale),
+        Density::Comfortable => super::scaled_text(section_label_content(Density::Comfortable, title), density::VALUE_TEXT_BASE, scale)
+            .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
+            .color(theme::text()),
+    }
+}
+
+/// What a section label says: shouted and spaced in Compact, as written
+/// in Comfortable. Apart from the widget so a test can read it.
+fn section_label_content(density: Density, title: &str) -> String {
+    match density {
+        Density::Compact => spaced_caps(title),
+        Density::Comfortable => title.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -194,5 +212,25 @@ mod tests {
     fn a_heading_is_capitals_with_thin_spaces_between_the_letters() {
         assert_eq!(spaced_caps("Wi-Fi"), "W\u{2009}I\u{2009}-\u{2009}F\u{2009}I");
         assert_eq!(spaced_caps(""), "");
+    }
+
+    /// Compact keeps the shouted, spaced heading Files and procman draw;
+    /// Comfortable writes the title as it was given.
+    #[test]
+    fn a_comfortable_section_label_is_sentence_case_and_a_compact_one_is_spaced_caps() {
+        assert_eq!(section_label_content(Density::Compact, "Sleep and hibernate"), spaced_caps("Sleep and hibernate"));
+        assert!(section_label_content(Density::Compact, "Places").contains('\u{2009}'));
+        assert_eq!(section_label_content(Density::Comfortable, "Sleep and hibernate"), "Sleep and hibernate");
+        // And the widget draws the difference: 14px semibold text is
+        // taller ink than 11.05px capitals.
+        let height = |density| {
+            density::testing::with(density, || {
+                let label: iced::Element<'_, ()> = section_label("Places", FontScale::default()).into();
+                crate::widgets::testing::ink_box(&crate::widgets::testing::ink(label, 200, 40))
+                    .expect("the rig drew nothing")
+                    .height
+            })
+        };
+        assert!(height(Density::Comfortable) > height(Density::Compact));
     }
 }
