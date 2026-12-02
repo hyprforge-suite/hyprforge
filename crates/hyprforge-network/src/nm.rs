@@ -17,11 +17,15 @@
 //! is exactly the class `hyprforge_process::output` exists for, one
 //! transport further out.
 
-use crate::backend::{no_such_wired_interface, NetworkBackend, SavedNetwork, Status, WiredState, WiredStatus};
+use crate::backend::{
+    no_such_wired_interface, Address, ConnectionDetails, IpConfig, NetworkBackend, SavedNetwork,
+    Status, WiredState, WiredStatus,
+};
 use crate::secret::Psk;
 use crate::types::{AccessPoint, NetworkError, RadioState, Security, Ssid};
 use std::collections::HashMap;
 use std::future::Future;
+use std::net::{IpAddr, Ipv6Addr};
 use std::time::Duration;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 use zbus::Connection;
@@ -122,7 +126,44 @@ trait DeviceDbus {
     /// `/` while nothing is active on the device.
     #[zbus(property)]
     fn active_connection(&self) -> zbus::Result<OwnedObjectPath>;
+    /// `/` when the device has no IPv4 configuration. An *unmanaged*
+    /// device can still carry a real path, so this means nothing until
+    /// `State` is activated.
+    #[zbus(property)]
+    fn ip4_config(&self) -> zbus::Result<OwnedObjectPath>;
+    #[zbus(property)]
+    fn ip6_config(&self) -> zbus::Result<OwnedObjectPath>;
     fn disconnect(&self) -> zbus::Result<()>;
+}
+
+/// Only the non-deprecated properties: `Addresses` and `Nameservers`
+/// (`aau`, `au`) are flagged deprecated on this interface.
+#[zbus::proxy(
+    interface = "org.freedesktop.NetworkManager.IP4Config",
+    default_service = "org.freedesktop.NetworkManager"
+)]
+trait Ip4ConfigDbus {
+    #[zbus(property, name = "AddressData")]
+    fn address_data(&self) -> zbus::Result<Vec<HashMap<String, OwnedValue>>>;
+    #[zbus(property)]
+    fn gateway(&self) -> zbus::Result<String>;
+    #[zbus(property, name = "NameserverData")]
+    fn nameserver_data(&self) -> zbus::Result<Vec<HashMap<String, OwnedValue>>>;
+}
+
+/// IP6Config has no `NameserverData` (NetworkManager 1.58): its
+/// `Nameservers` is `aay`, and is not deprecated here.
+#[zbus::proxy(
+    interface = "org.freedesktop.NetworkManager.IP6Config",
+    default_service = "org.freedesktop.NetworkManager"
+)]
+trait Ip6ConfigDbus {
+    #[zbus(property, name = "AddressData")]
+    fn address_data(&self) -> zbus::Result<Vec<HashMap<String, OwnedValue>>>;
+    #[zbus(property)]
+    fn gateway(&self) -> zbus::Result<String>;
+    #[zbus(property, name = "Nameservers")]
+    fn nameservers(&self) -> zbus::Result<Vec<Vec<u8>>>;
 }
 
 #[zbus::proxy(
@@ -289,6 +330,41 @@ pub(crate) fn connection_settings(
     settings
 }
 
+/// `AddressData`: each entry `{"address": s, "prefix": u}`. An entry
+/// missing either key, or whose address does not parse, is skipped — one
+/// odd row must not hide the rest.
+pub(crate) fn decode_addresses(data: &[HashMap<String, OwnedValue>]) -> Vec<Address> {
+    data.iter()
+        .filter_map(|entry| {
+            let ip = entry.get("address")?.downcast_ref::<&str>().ok()?.parse().ok()?;
+            let prefix = u8::try_from(entry.get("prefix")?.downcast_ref::<u32>().ok()?).ok()?;
+            Some(Address { ip, prefix })
+        })
+        .collect()
+}
+
+/// `Gateway`: the empty string is NetworkManager's "no router".
+pub(crate) fn decode_gateway(raw: &str) -> Option<IpAddr> {
+    raw.parse().ok()
+}
+
+/// IPv4 `NameserverData`: the `address` key only — `uri` may carry a
+/// scheme, and any other key is not ours.
+pub(crate) fn decode_nameserver_data(data: &[HashMap<String, OwnedValue>]) -> Vec<IpAddr> {
+    data.iter()
+        .filter_map(|entry| entry.get("address")?.downcast_ref::<&str>().ok()?.parse().ok())
+        .collect()
+}
+
+/// IPv6 `Nameservers`: sixteen raw bytes each; any other length is
+/// skipped.
+pub(crate) fn decode_ipv6_nameservers(raw: Vec<Vec<u8>>) -> Vec<IpAddr> {
+    raw.into_iter()
+        .filter_map(|bytes| <[u8; 16]>::try_from(bytes).ok())
+        .map(|b| IpAddr::V6(Ipv6Addr::from(b)))
+        .collect()
+}
+
 /// NetworkManager, as this crate uses it.
 pub struct NetworkManagerBackend {
     connection: Connection,
@@ -333,6 +409,50 @@ impl NetworkManagerBackend {
             }
         }
         Err(NetworkError::NoWifiDevice)
+    }
+
+    /// Both families of the device's IP configuration. A `/` path is a
+    /// family that is not configured.
+    async fn read_details(
+        &self,
+        device: &DeviceDbusProxy<'_>,
+    ) -> Result<ConnectionDetails, NetworkError> {
+        let mut details = ConnectionDetails::default();
+
+        let path = bounded(TIMEOUT, device.ip4_config()).await?;
+        if path.as_str() != "/" {
+            let config = bounded(
+                TIMEOUT,
+                Ip4ConfigDbusProxy::builder(&self.connection)
+                    .path(path)
+                    .map_err(classify)?
+                    .build(),
+            )
+            .await?;
+            details.ipv4 = IpConfig {
+                addresses: decode_addresses(&bounded(TIMEOUT, config.address_data()).await?),
+                gateway: decode_gateway(&bounded(TIMEOUT, config.gateway()).await?),
+                dns: decode_nameserver_data(&bounded(TIMEOUT, config.nameserver_data()).await?),
+            };
+        }
+
+        let path = bounded(TIMEOUT, device.ip6_config()).await?;
+        if path.as_str() != "/" {
+            let config = bounded(
+                TIMEOUT,
+                Ip6ConfigDbusProxy::builder(&self.connection)
+                    .path(path)
+                    .map_err(classify)?
+                    .build(),
+            )
+            .await?;
+            details.ipv6 = IpConfig {
+                addresses: decode_addresses(&bounded(TIMEOUT, config.address_data()).await?),
+                gateway: decode_gateway(&bounded(TIMEOUT, config.gateway()).await?),
+                dns: decode_ipv6_nameservers(bounded(TIMEOUT, config.nameservers()).await?),
+            };
+        }
+        Ok(details)
     }
 
     async fn device(&self, path: OwnedObjectPath) -> Result<DeviceDbusProxy<'_>, NetworkError> {
@@ -740,6 +860,35 @@ impl NetworkBackend for NetworkManagerBackend {
         bounded(TIMEOUT, device.disconnect()).await
     }
 
+    async fn wifi_details(&self) -> Result<Option<ConnectionDetails>, NetworkError> {
+        let path = match self.wifi_device().await {
+            Ok(path) => path,
+            // A machine with no Wi-Fi is not a failure, as for `status`.
+            Err(NetworkError::NoWifiDevice) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let device = self.device(path).await?;
+        // The config paths mean nothing until the device is activated: an
+        // unmanaged device still carries a real one.
+        if bounded(TIMEOUT, device.state()).await? != DEVICE_STATE_ACTIVATED {
+            return Ok(None);
+        }
+        match self.read_details(&device).await {
+            Ok(details) => Ok(Some(details)),
+            // The config object going away mid-read (disconnect, roaming)
+            // is "no longer connected" only if the device says so; if it
+            // is still activated the error is real and must be heard.
+            Err(NetworkError::Refused(msg)) => {
+                if bounded(TIMEOUT, device.state()).await? != DEVICE_STATE_ACTIVATED {
+                    Ok(None)
+                } else {
+                    Err(NetworkError::Refused(msg))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     async fn forget(&self, id: &str) -> Result<(), NetworkError> {
         let conn = bounded(
             TIMEOUT,
@@ -761,6 +910,65 @@ impl NetworkBackend for NetworkManagerBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(pairs: &[(&str, Value<'static>)]) -> HashMap<String, OwnedValue> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), OwnedValue::try_from(v.clone()).unwrap()))
+            .collect()
+    }
+
+    fn address_entry(ip: &str, prefix: u32) -> HashMap<String, OwnedValue> {
+        entry(&[("address", Value::from(ip.to_string())), ("prefix", Value::from(prefix))])
+    }
+
+    #[test]
+    fn ipv4_addresses_are_read_from_address_data_with_their_prefix() {
+        let got = decode_addresses(&[address_entry("192.0.2.11", 24)]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].ip, "192.0.2.11".parse::<IpAddr>().unwrap());
+        assert_eq!(got[0].prefix, 24);
+    }
+
+    #[test]
+    fn an_address_entry_that_does_not_parse_is_skipped_not_fatal() {
+        let got = decode_addresses(&[
+            address_entry("192.0.2.11", 24),
+            address_entry("not-an-ip", 24),
+            entry(&[("address", Value::from("192.0.2.12".to_string()))]),
+        ]);
+        assert_eq!(got.len(), 1);
+    }
+
+    #[test]
+    fn an_empty_gateway_string_is_no_router() {
+        assert_eq!(decode_gateway(""), None);
+        assert_eq!(decode_gateway("192.0.2.1"), Some("192.0.2.1".parse().unwrap()));
+    }
+
+    #[test]
+    fn dns_servers_come_from_nameserver_data_addresses_not_uris() {
+        let got = decode_nameserver_data(&[entry(&[
+            ("address", Value::from("192.0.2.53".to_string())),
+            ("uri", Value::from("dns+tls://192.0.2.53".to_string())),
+        ])]);
+        assert_eq!(got, vec!["192.0.2.53".parse::<IpAddr>().unwrap()]);
+    }
+
+    /// The `aay` shape is from introspection of NetworkManager 1.58.1;
+    /// the machine it was taken on had no IPv6 nameserver configured, so
+    /// the non-empty decoding is pinned by the signature alone.
+    #[test]
+    fn ipv6_nameservers_are_sixteen_raw_bytes_and_anything_else_is_skipped() {
+        let mut dns = vec![0u8; 16];
+        dns[0] = 0x20;
+        dns[1] = 0x01;
+        dns[2] = 0x0d;
+        dns[3] = 0xb8;
+        dns[15] = 0x53;
+        let got = decode_ipv6_nameservers(vec![dns, vec![1, 2, 3, 4], vec![]]);
+        assert_eq!(got, vec!["2001:db8::53".parse::<IpAddr>().unwrap()]);
+    }
 
     fn text(section: &HashMap<&'static str, Value<'static>>, key: &str) -> Option<String> {
         section.get(key).and_then(|v| String::try_from(v.clone()).ok())

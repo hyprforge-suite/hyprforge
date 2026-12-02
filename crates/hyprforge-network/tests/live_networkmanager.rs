@@ -136,6 +136,51 @@ async fn saved_networks_are_read_without_needing_their_secrets() {
     }
 }
 
+/// `Device.Ip4Config` / `Ip6Config`, and the `AddressData`, `Gateway`,
+/// `NameserverData` (IPv4) and `Nameservers` (IPv6, `aay`) properties on
+/// the config objects — read against the real service, which is the only
+/// thing that can say they exist with the types this crate reads.
+///
+/// Prints counts only, never the addresses: the live tier's output is
+/// kept in nextest's JUnit report.
+#[tokio::test]
+#[ignore = "live (NetworkManager): changes nothing"]
+async fn a_connected_wifi_device_reports_at_least_one_address_and_sane_prefixes() {
+    let Some(backend) = backend().await else { return };
+    match backend.wifi_details().await {
+        Ok(None) => eprintln!("{SKIP_MARKER} not connected to Wi-Fi"),
+        Ok(Some(d)) => {
+            // NetworkManager reports a device activated only once it has
+            // an address.
+            assert!(
+                !d.ipv4.addresses.is_empty() || !d.ipv6.addresses.is_empty(),
+                "an activated Wi-Fi device has at least one address"
+            );
+            for a in &d.ipv4.addresses {
+                assert!(a.prefix <= 32, "IPv4 prefix out of range: {}", a.prefix);
+                assert!(!a.ip.is_unspecified(), "an address of 0.0.0.0");
+            }
+            for a in &d.ipv6.addresses {
+                assert!(a.prefix <= 128, "IPv6 prefix out of range: {}", a.prefix);
+                assert!(!a.ip.is_unspecified(), "an address of ::");
+            }
+            println!(
+                "ipv4: {} addresses, {} dns, router {}; ipv6: {} addresses, {} dns, router {}",
+                d.ipv4.addresses.len(),
+                d.ipv4.dns.len(),
+                d.ipv4.gateway.is_some(),
+                d.ipv6.addresses.len(),
+                d.ipv6.dns.len(),
+                d.ipv6.gateway.is_some(),
+            );
+        }
+        Err(NetworkError::Unavailable) => eprintln!("{SKIP_MARKER} NetworkManager is not running"),
+        Err(e) => panic!(
+            "NetworkManager answered, but IP4Config/IP6Config were not in the shape this crate expects: {e}"
+        ),
+    }
+}
+
 /// `Device.Wired`'s `Carrier` and `Speed`, `Device`'s `Interface`,
 /// `State` and `ActiveConnection`, and the active connection's `Id` —
 /// every property the wired status reads, against the real service.

@@ -32,13 +32,6 @@ Started and not finished — so a second agent, or the next session, sees
 what is already in hand before it starts the same thing. Say what is
 left, and move an item back to its section if it stops.
 
-- [feature] **Wi-Fi Disconnect, and the connection's address, router and
-  DNS.** Approved 2026-12-01. `NetworkBackend::disconnect()` was already
-  there; Settings only offered it for wired ports. The address panel is a
-  read of NetworkManager's Ip4Config and Ip6Config, shown read-only.
-  Spec in `.forge/specs/network-details.md`; work on `forge/network-details`
-  branches. *Added 2026-12-01.* *Started 2026-12-01.*
-
 ## Needs you
 
 Things only the user can do — an account, a password, a decision, or
@@ -87,6 +80,16 @@ someone watching the screen. Ranked by what each one unblocks.
   Proof is closing it both ways (last tab, titlebar ×) repeatedly with a
   drag done first, then `coredumpctl list hyprforge-files` showing
   nothing new, and the window still closing at once. *Added 2026-10-17.*
+- [chore] **Wi-Fi Disconnect and the connection's details are written;
+  look, then merge.** The connected network's card has a Disconnect, and
+  under its name the IP address, IPv6 address, Router and DNS, read-only
+  (`NetworkBackend::wifi_details`, a read of NetworkManager's Ip4Config
+  and Ip6Config). Written and reviewed 2026-12-01 on local
+  `forge/network-details` branches, here and inside
+  `crates/hyprforge-settings` (two commits there, from `next`), pushed
+  nowhere. Never drawn on a real screen: where the button sits and the
+  facts inside the card are the user's to judge. Then fast-forward and
+  `tools/hf land settings --next`. *Added 2026-12-01.*
 - [chore] **Procman's app lookup is written; merge it into `next`.**
   Procman now names and gives icons to apps through
   `MimeDb::app_for_window`, so an X11 app (Bambu Studio) gets its

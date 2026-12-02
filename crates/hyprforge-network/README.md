@@ -2,7 +2,7 @@
 
 Wi-Fi, wired status and the radio toggle over NetworkManager, behind a backend trait with a mock so everything above the D-Bus client is testable without an adapter or access point.
 
-Wi-Fi, wired status and the radio toggle, over NetworkManager.
+Wi-Fi, wired status, the radio toggle and the Wi-Fi connection's addresses, over NetworkManager.
 
 NetworkManager is already a daemon, so this crate is a client and not
 a second one — the same choice `hyprforge-displayd` did *not* get to

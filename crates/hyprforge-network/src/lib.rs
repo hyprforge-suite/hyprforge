@@ -1,4 +1,4 @@
-//! Wi-Fi, wired status and the radio toggle, over NetworkManager.
+//! Wi-Fi, wired status, the radio toggle and the Wi-Fi connection's addresses, over NetworkManager.
 //!
 //! NetworkManager is already a daemon, so this crate is a client and not
 //! a second one — the same choice `hyprforge-displayd` did *not* get to
@@ -22,6 +22,9 @@ pub mod secret;
 pub mod types;
 
 pub use nm::NetworkManagerBackend;
-pub use backend::{NetworkBackend, SavedNetwork, Status, WiredState, WiredStatus};
+pub use backend::{
+    Address, ConnectionDetails, IpConfig, NetworkBackend, SavedNetwork, Status, WiredState,
+    WiredStatus,
+};
 pub use secret::Psk;
 pub use types::{AccessPoint, NetworkError, RadioState, Security, Ssid};

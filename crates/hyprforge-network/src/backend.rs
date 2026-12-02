@@ -68,6 +68,48 @@ pub struct WiredStatus {
     pub speed_mbps: Option<u32>,
 }
 
+/// One address on an interface, with its prefix length (`/24`, `/64`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Address {
+    pub ip: std::net::IpAddr,
+    pub prefix: u8,
+}
+
+/// One IP family's configuration, as NetworkManager applied it.
+/// Every list empty and `gateway` `None` is a real state: a family
+/// that is not configured on this connection.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IpConfig {
+    /// In NetworkManager's order, link-local included — the model
+    /// keeps what was reported; [`IpConfig::shown_addresses`] decides
+    /// what a person sees.
+    pub addresses: Vec<Address>,
+    pub gateway: Option<std::net::IpAddr>,
+    pub dns: Vec<std::net::IpAddr>,
+}
+
+impl IpConfig {
+    /// The addresses worth showing: every one but IPv6 link-local
+    /// (`fe80::/10`), which every IPv6 interface has, nobody types, and
+    /// which would otherwise be the only IPv6 line on most networks.
+    ///
+    /// Only the IPv6 rule was decided: an IPv4 `169.254.x.x` address is
+    /// shown, because it says DHCP failed, which is worth seeing.
+    pub fn shown_addresses(&self) -> impl Iterator<Item = &Address> + '_ {
+        self.addresses.iter().filter(|a| match a.ip {
+            std::net::IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) != 0xfe80,
+            std::net::IpAddr::V4(_) => true,
+        })
+    }
+}
+
+/// The addresses of the connection the Wi-Fi device has up.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConnectionDetails {
+    pub ipv4: IpConfig,
+    pub ipv6: IpConfig,
+}
+
 #[async_trait::async_trait]
 pub trait NetworkBackend: Send + Sync {
     async fn status(&self) -> Result<Status, NetworkError>;
@@ -121,6 +163,23 @@ pub trait NetworkBackend: Send + Sync {
     async fn connect_saved(&self, id: &str) -> Result<(), NetworkError>;
 
     async fn disconnect(&self) -> Result<(), NetworkError>;
+
+    /// The Wi-Fi connection's addresses, router and DNS servers. Read-only.
+    ///
+    /// `Ok(None)` while the Wi-Fi device is not fully connected (an address
+    /// is only meaningful once NetworkManager reports it activated), and on
+    /// a machine with no Wi-Fi device — the same answer `status` gives,
+    /// so a desktop on a cable gets no warning for it.
+    ///
+    /// The default fails rather than answering `None`: it exists so adding
+    /// this method did not break implementors outside this crate, and a
+    /// wrapper that forgot to forward it must say so instead of quietly
+    /// showing no address.
+    async fn wifi_details(&self) -> Result<Option<ConnectionDetails>, NetworkError> {
+        Err(NetworkError::Refused(
+            "This network backend can't read connection addresses.".to_string(),
+        ))
+    }
 
     /// Deletes a saved network, so it stops reconnecting.
     async fn forget(&self, id: &str) -> Result<(), NetworkError>;
@@ -192,6 +251,8 @@ pub mod mock {
         /// Set for a machine with no Wi-Fi adapter: the Wi-Fi calls
         /// answer [`NetworkError::NoWifiDevice`], as NetworkManager does.
         pub no_wifi: Mutex<bool>,
+        /// What `wifi_details` reports while the mock is connected.
+        pub details: Mutex<Option<ConnectionDetails>>,
     }
 
     impl MockBackend {
@@ -335,6 +396,23 @@ pub mod mock {
             Ok(())
         }
 
+        async fn wifi_details(&self) -> Result<Option<ConnectionDetails>, NetworkError> {
+            self.guard()?;
+            if *self.no_wifi.lock().unwrap() {
+                return Ok(None);
+            }
+            let connected = self
+                .status
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|s| s.connected_to.is_some());
+            if !connected {
+                return Ok(None);
+            }
+            Ok(self.details.lock().unwrap().clone())
+        }
+
         async fn forget(&self, id: &str) -> Result<(), NetworkError> {
             self.guard()?;
             self.forgotten.lock().unwrap().push(id.to_string());
@@ -464,6 +542,74 @@ mod tests {
             Err(NetworkError::Unavailable)
         ));
         assert!(matches!(backend.status().await, Err(NetworkError::Unavailable)));
+        assert!(matches!(backend.wifi_details().await, Err(NetworkError::Unavailable)));
+    }
+
+    fn addr(ip: &str, prefix: u8) -> Address {
+        Address { ip: ip.parse().unwrap(), prefix }
+    }
+
+    /// `169.254.x` IPv4 is *not* filtered: only the IPv6 link-local rule
+    /// was decided, and an IPv4 self-assigned address says DHCP failed.
+    #[test]
+    fn ipv6_link_local_addresses_are_kept_but_not_shown() {
+        let config = IpConfig {
+            addresses: vec![addr("2001:db8::11", 64), addr("fe80::1", 64)],
+            ..IpConfig::default()
+        };
+        assert_eq!(config.addresses.len(), 2);
+        let shown: Vec<_> = config.shown_addresses().map(|a| a.ip.to_string()).collect();
+        assert_eq!(shown, ["2001:db8::11"]);
+
+        let v4 = IpConfig { addresses: vec![addr("169.254.3.4", 16)], ..IpConfig::default() };
+        assert_eq!(v4.shown_addresses().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_mock_reports_addresses_only_while_connected() {
+        let backend = MockBackend::new();
+        let details = ConnectionDetails {
+            ipv4: IpConfig { addresses: vec![addr("192.0.2.11", 24)], ..IpConfig::default() },
+            ipv6: IpConfig::default(),
+        };
+        *backend.details.lock().unwrap() = Some(details.clone());
+        assert_eq!(backend.wifi_details().await.unwrap(), None);
+
+        backend.connect(&ap("home", "aa", 80), Some(&Psk::new("correcthorse"))).await.unwrap();
+        assert_eq!(backend.wifi_details().await.unwrap(), Some(details));
+
+        backend.disconnect().await.unwrap();
+        assert_eq!(backend.wifi_details().await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn no_wifi_adapter_means_no_details_rather_than_an_error() {
+        let backend = MockBackend::new();
+        *backend.no_wifi.lock().unwrap() = true;
+        assert_eq!(backend.wifi_details().await.unwrap(), None);
+    }
+
+    /// A backend written before `wifi_details` existed, or a wrapper that
+    /// forgot to forward it, must be heard from — not read as "no address".
+    #[tokio::test]
+    async fn a_backend_that_does_not_implement_details_says_so_rather_than_reporting_none() {
+        struct Old;
+        #[async_trait::async_trait]
+        impl NetworkBackend for Old {
+            async fn status(&self) -> Result<Status, NetworkError> { unimplemented!() }
+            async fn wired(&self) -> Result<Vec<WiredStatus>, NetworkError> { unimplemented!() }
+            async fn wired_connect(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn wired_disconnect(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn access_points(&self) -> Result<Vec<AccessPoint>, NetworkError> { unimplemented!() }
+            async fn request_scan(&self) -> Result<(), NetworkError> { unimplemented!() }
+            async fn saved_networks(&self) -> Result<Vec<SavedNetwork>, NetworkError> { unimplemented!() }
+            async fn connect(&self, _: &AccessPoint, _: Option<&Psk>) -> Result<(), NetworkError> { unimplemented!() }
+            async fn connect_saved(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn disconnect(&self) -> Result<(), NetworkError> { unimplemented!() }
+            async fn forget(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn set_radio(&self, _: bool) -> Result<(), NetworkError> { unimplemented!() }
+        }
+        assert!(matches!(Old.wifi_details().await, Err(NetworkError::Refused(_))));
     }
 
     #[tokio::test]
