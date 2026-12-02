@@ -23,7 +23,7 @@ use hyprforge_ecosystem::idle;
 /// lock — the idiom hypridle's own documentation uses for hyprlock.
 pub const LOCK_CMD: &str = "pidof hyprforge-lock || hyprforge-lock";
 
-fn load(cx: &Cx<'_>) -> Result<idle::Settings, String> {
+pub(super) fn load(cx: &Cx<'_>) -> Result<idle::Settings, String> {
     hyprforge_ecosystem::storage::load(&cx.env.idle_toml()).map_err(|e| e.to_string())
 }
 
@@ -85,7 +85,7 @@ pub(super) fn check(cx: &Cx<'_>) -> State {
 }
 
 /// Writes `settings` and restarts hypridle if, and only if, it is running.
-fn write(cx: &Cx<'_>, settings: &idle::Settings) -> Result<Option<String>, String> {
+pub(super) fn write(cx: &Cx<'_>, settings: &idle::Settings) -> Result<Option<String>, String> {
     hyprforge_ecosystem::storage::save(&cx.env.idle_toml(), settings).map_err(|e| e.to_string())?;
     hyprforge_ecosystem::apply::write_idle(&cx.env.idle_conf(), &cx.env.hypridle_conf(), settings)
         .map_err(|e| e.to_string())?;

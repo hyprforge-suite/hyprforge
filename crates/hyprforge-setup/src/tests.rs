@@ -77,10 +77,33 @@ fn rig() -> Rig {
     std::fs::create_dir_all(env.idle_toml().parent().unwrap()).unwrap();
     std::fs::write(
         env.idle_toml(),
-        "[[listener]]\ntimeout = 330\non_timeout = \"hyprctl dispatch dpms off\"\non_resume = \"hyprctl dispatch dpms on\"\n",
+        concat!(
+            "[[listener]]\ntimeout = 330\non_timeout = \"hyprctl dispatch dpms off\"\non_resume = \"hyprctl dispatch dpms on\"\nignore_inhibit = true\n",
+            // The Apple keyboard light from the imported sample, last so
+            // that putting it back at the end is where it was.
+            "\n[[listener]]\ntimeout = 150\non_timeout = \"brightnessctl -sd smc::kbd_backlight set 0\"\non_resume = \"brightnessctl -rd smc::kbd_backlight\"\nignore_inhibit = true\n",
+        ),
     )
     .unwrap();
+    real_lights(&env);
     Rig { dir, env, sys }
+}
+
+/// The lights the owner's machine lists, read with `ls /sys/class/backlight
+/// /sys/class/leds` on 2026-12-01 and used as listed: no Apple keyboard
+/// light among them.
+fn real_lights(env: &Env) {
+    std::fs::create_dir_all(env.sys_dir.join("class/backlight/nvidia_wmi_ec_backlight")).unwrap();
+    let mut leds = vec!["chromeos:multicolor:charging".to_string(), "chromeos:white:power".to_string()];
+    for input in [13, 2, 8, 9] {
+        for key in ["capslock", "compose", "kana", "numlock", "scrolllock"] {
+            leds.push(format!("input{input}::{key}"));
+        }
+    }
+    leds.push("phy0-led".to_string());
+    for led in leds {
+        std::fs::create_dir_all(env.sys_dir.join("class/leds").join(led)).unwrap();
+    }
 }
 
 /// Arch's `/usr/lib/pam.d/polkit-1`.
@@ -539,6 +562,361 @@ fn an_old_dispatch_only_a_person_can_translate_is_unavailable() {
     assert!(why.contains("exec kitty"), "{why}");
 }
 
+// --- idle-inhibitors and idle-absent-light ---------------------------------
+
+fn idle_settings(r: &Rig) -> hyprforge_ecosystem::idle::Settings {
+    hyprforge_ecosystem::storage::load(&r.env.idle_toml()).unwrap()
+}
+
+fn step(timeout: u32, on_timeout: &str, ignore_inhibit: bool) -> hyprforge_ecosystem::idle::Listener {
+    hyprforge_ecosystem::idle::Listener {
+        timeout,
+        on_timeout: on_timeout.into(),
+        ignore_inhibit,
+        ..Default::default()
+    }
+}
+
+/// The owner's case: four steps that all ignore what keeps the screen on.
+/// Every one is switched off, the generated file stops saying so, and undo
+/// puts the switches back exactly.
+#[test]
+fn every_step_that_ignores_what_keeps_the_screen_on_is_switched_off_and_undo_switches_it_back() {
+    let r = rig();
+    let before = vec![
+        step(150, "brightnessctl -s set 10%", true),
+        step(300, "loginctl lock-session", true),
+        step(330, "hyprctl dispatch 'hl.dsp.dpms({ action = \"off\" })'", true),
+        step(1800, "systemctl suspend", true),
+    ];
+    let settings = hyprforge_ecosystem::idle::Settings { listeners: before.clone(), ..Default::default() };
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    let State::Todo { what } = r.state("idle-inhibitors") else { panic!() };
+    assert_eq!(what, "Let videos, games and Keep awake keep the screen on");
+
+    r.apply("idle-inhibitors").unwrap();
+    assert!(idle_settings(&r).listeners.iter().all(|l| !l.ignore_inhibit));
+    assert!(!r.read(&r.env.idle_conf()).contains("ignore_inhibit"));
+    assert_eq!(r.state("idle-inhibitors"), State::Done);
+
+    r.undo("idle-inhibitors").unwrap();
+    assert_eq!(idle_settings(&r).listeners, before);
+    assert!(r.read(&r.env.idle_conf()).contains("ignore_inhibit = true"));
+}
+
+/// Only the flag changes: a step that never had it, the general block and
+/// the order are the user's and stay as written.
+#[test]
+fn switching_the_flag_off_touches_nothing_else_in_the_idle_file() {
+    let r = rig();
+    let mut settings = hyprforge_ecosystem::idle::Settings::default();
+    settings.general.lock_cmd = "my-lock".into();
+    settings.general.ignore_dbus_inhibit = true;
+    settings.listeners = vec![
+        step(100, "my-hand-written --thing", false),
+        step(200, "brightnessctl -s set 10%", true),
+    ];
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    r.apply("idle-inhibitors").unwrap();
+    let mut expected = settings.clone();
+    expected.listeners[1].ignore_inhibit = false;
+    assert_eq!(idle_settings(&r), expected);
+}
+
+/// A step the user has edited since is theirs: undo says so and leaves it.
+#[test]
+fn undo_leaves_a_step_the_user_changed_since_and_says_so() {
+    let r = rig();
+    let settings = hyprforge_ecosystem::idle::Settings {
+        listeners: vec![step(150, "brightnessctl -s set 10%", true), step(300, "loginctl lock-session", true)],
+        ..Default::default()
+    };
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    r.apply("idle-inhibitors").unwrap();
+    let mut now = idle_settings(&r);
+    now.listeners[1].on_timeout = "my-own-lock".into();
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &now).unwrap();
+
+    let said = r.undo("idle-inhibitors").unwrap();
+    assert!(said.contains("1 step was changed or removed since"), "{said}");
+    let back = idle_settings(&r);
+    assert!(back.listeners[0].ignore_inhibit);
+    assert_eq!(back.listeners[1], step(300, "my-own-lock", false));
+}
+
+/// A file that will not parse is not "nothing configured": both items say
+/// they cannot tell, and neither touches it.
+#[test]
+fn an_idle_file_that_will_not_parse_is_never_rewritten_by_either_idle_repair() {
+    let r = rig();
+    std::fs::write(r.env.idle_toml(), "= not toml").unwrap();
+    for id in ["idle-inhibitors", "idle-absent-light"] {
+        assert!(matches!(r.state(id), State::Unknown { .. }), "{id}");
+        assert!(r.apply(id).is_err(), "{id}");
+    }
+    assert_eq!(r.read(&r.env.idle_toml()), "= not toml");
+}
+
+/// The keyboard light the sample dims is not here: the step goes, and the
+/// others — a hand-written one included — are exactly what they were.
+#[test]
+fn a_step_for_a_light_this_machine_lacks_is_removed_and_undo_puts_it_back() {
+    let r = rig();
+    let before = idle_settings(&r);
+    let State::Todo { what } = r.state("idle-absent-light") else { panic!() };
+    assert_eq!(what, "Stop dimming a keyboard light this machine doesn't have (smc::kbd_backlight)");
+
+    r.apply("idle-absent-light").unwrap();
+    let after = idle_settings(&r);
+    assert_eq!(after.listeners, before.listeners[..1]);
+    assert!(!r.read(&r.env.idle_conf()).contains("kbd_backlight"));
+    assert_eq!(r.state("idle-absent-light"), State::Done);
+
+    r.undo("idle-absent-light").unwrap();
+    assert_eq!(idle_settings(&r), before);
+    assert!(is_todo(&r.state("idle-absent-light")));
+}
+
+/// The light is here (this is the machine it was written for), or no step
+/// names one: nothing to repair, and that is a state, not a failure.
+#[test]
+fn nothing_to_repair_is_unavailable_with_a_reason() {
+    let r = rig();
+    std::fs::create_dir_all(r.env.sys_dir.join("class/leds/smc::kbd_backlight")).unwrap();
+    let state = r.state("idle-absent-light");
+    let State::Unavailable { why } = &state else { panic!("{state:?}") };
+    assert_eq!(why, "no idle step names a missing light");
+
+    let settings = hyprforge_ecosystem::idle::Settings {
+        listeners: vec![step(150, "brightnessctl -s set 10%", false)],
+        ..Default::default()
+    };
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    assert!(matches!(r.state("idle-absent-light"), State::Unavailable { .. }));
+}
+
+/// The one that matters: when the machine's lights cannot be listed, the
+/// light is not "absent". Reading it so would offer to delete steps for
+/// every light, the screen's own among them.
+#[test]
+fn a_lights_listing_that_cannot_be_read_leaves_every_step_alone() {
+    let r = rig();
+    std::fs::remove_dir_all(&r.env.sys_dir).unwrap();
+    let state = r.state("idle-absent-light");
+    assert!(matches!(state, State::Unknown { .. }), "{state:?}");
+    let before = r.read(&r.env.idle_toml());
+    assert!(r.apply("idle-absent-light").is_err());
+    assert_eq!(r.read(&r.env.idle_toml()), before);
+}
+
+/// A step that does the light and something else is not "the light": it
+/// stays, whole.
+#[test]
+fn a_step_that_also_does_something_else_is_not_removed() {
+    let r = rig();
+    let mut settings = idle_settings(&r);
+    settings.listeners[1].on_timeout = "brightnessctl -sd smc::kbd_backlight set 0 && notify-send dimmed".into();
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    assert!(matches!(r.state("idle-absent-light"), State::Unavailable { .. }));
+}
+
+/// hypridle has no IPC: both repairs restart it only if it was running.
+#[test]
+fn the_idle_repairs_restart_hypridle_only_if_it_was_running() {
+    let r = rig();
+    r.apply("idle-inhibitors").unwrap();
+    assert!(!r.sys.calls().contains(&"restart-idle".to_string()));
+    r.sys.set_process("hypridle", true);
+    r.apply("idle-absent-light").unwrap();
+    assert!(r.sys.calls().contains(&"restart-idle".to_string()));
+}
+
+/// The owner's own `idle.toml`, copied verbatim on 2026-12-01 (commands and
+/// timeouts only): the flag on at 0, 1, 2 and 5, the Apple keyboard light
+/// second, and a listener with no device at the end.
+const OWNER_IDLE: &str = include_str!("fixtures/owner-idle.toml");
+
+#[test]
+fn the_owners_idle_toml_gets_all_four_flags_cleared_and_nothing_else() {
+    let r = rig();
+    std::fs::write(r.env.idle_toml(), OWNER_IDLE).unwrap();
+    let original = idle_settings(&r);
+    assert_eq!(
+        original.listeners.iter().map(|l| l.ignore_inhibit).collect::<Vec<_>>(),
+        [true, true, true, false, false, true],
+        "the fixture is the file it claims to be"
+    );
+    assert!(is_todo(&r.state("idle-inhibitors")) && is_todo(&r.state("idle-absent-light")));
+
+    // Both together, in the order Set up applies them.
+    let outcomes = apply(&r.env, &r.sys, &["idle-inhibitors", "idle-absent-light"]).unwrap();
+    assert!(outcomes.iter().all(|o| o.ok()), "{outcomes:?}");
+    let now = idle_settings(&r);
+    // Only the keyboard light's step is gone; the device-less
+    // `brightnessctl set 0` (the screen's own) stays.
+    assert_eq!(now.listeners.len(), 5);
+    assert!(now.listeners.iter().all(|l| !l.ignore_inhibit));
+    assert!(now.listeners.iter().all(|l| !l.on_timeout.contains("smc::")));
+    assert_eq!(now.general, original.general);
+    for kept in [0, 2, 3, 4, 5] {
+        let mut expected = original.listeners[kept].clone();
+        expected.ignore_inhibit = false;
+        assert!(now.listeners.contains(&expected), "listener {kept} changed");
+    }
+    let conf = r.read(&r.env.idle_conf());
+    assert!(!conf.contains("ignore_inhibit") && !conf.contains("kbd_backlight"), "{conf}");
+
+    // Undo-all, in reverse. Everything the file says comes back as it was:
+    // the same settings, in the same order. The text is the serializer's,
+    // so it equals the owner's only where the owner's file was the
+    // serializer's too, which this one is not guaranteed to be — comments
+    // and spacing are not promised, and the settings are.
+    let undone = undo(&r.env, &r.sys, &[]).unwrap();
+    assert!(undone.iter().all(|o| o.ok()), "{undone:?}");
+    assert_eq!(idle_settings(&r), original);
+    assert!(record::load(&r.env.setup_toml()).unwrap().items.is_empty());
+}
+
+/// An identical step already there is not duplicated by undo — and the
+/// hypridle restart is skipped when nothing came back.
+#[test]
+fn undo_puts_back_a_listener_only_if_it_is_not_already_there() {
+    let r = rig();
+    std::fs::write(r.env.idle_toml(), OWNER_IDLE).unwrap();
+    r.apply("idle-absent-light").unwrap();
+    let mut now = idle_settings(&r);
+    let again = hyprforge_ecosystem::idle::Listener {
+        timeout: 150,
+        on_timeout: "brightnessctl -sd smc::kbd_backlight set 0".into(),
+        on_resume: "brightnessctl -rd smc::kbd_backlight".into(),
+        ignore_inhibit: true,
+    };
+    now.listeners.push(again);
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &now).unwrap();
+    r.sys.set_process("hypridle", true);
+    let restarts = |r: &Rig| r.sys.calls().iter().filter(|c| *c == "restart-idle").count();
+    let before = restarts(&r);
+    r.undo("idle-absent-light").unwrap();
+    assert_eq!(idle_settings(&r), now, "nothing changed, so nothing was written");
+    assert_eq!(restarts(&r), before, "and hypridle was not restarted for it");
+}
+
+/// A step the user added since, identical but for its resume command and
+/// with the flag off, keeps its value: only what this item cleared is
+/// switched back.
+#[test]
+fn undo_restores_only_the_flags_this_item_cleared() {
+    let r = rig();
+    let mine = step(150, "brightnessctl -s set 10%", true);
+    let settings = hyprforge_ecosystem::idle::Settings {
+        listeners: vec![hyprforge_ecosystem::idle::Listener { on_resume: "brightnessctl -r".into(), ..mine }],
+        ..Default::default()
+    };
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    r.apply("idle-inhibitors").unwrap();
+    let mut now = idle_settings(&r);
+    // The user's own, put in front: same timeout and command.
+    now.listeners.insert(0, step(150, "brightnessctl -s set 10%", false));
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &now).unwrap();
+
+    r.undo("idle-inhibitors").unwrap();
+    let back = idle_settings(&r);
+    assert_eq!(back.listeners[0], step(150, "brightnessctl -s set 10%", false), "the user's own is untouched");
+    assert!(back.listeners[1].ignore_inhibit);
+}
+
+/// Applying twice before an undo must not lose what the first apply
+/// recorded: it is the user's own text and exists nowhere else.
+#[test]
+fn applying_again_keeps_what_the_first_apply_recorded() {
+    let r = rig();
+    std::fs::write(r.env.idle_toml(), OWNER_IDLE).unwrap();
+    let original = idle_settings(&r);
+    r.apply("idle-absent-light").unwrap();
+    // The user adds another step for a light this machine lacks, and the
+    // item is offered and applied again.
+    let mut now = idle_settings(&r);
+    let second = hyprforge_ecosystem::idle::Listener {
+        timeout: 200,
+        on_timeout: "brightnessctl -sd rgb:kbd_backlight set 0".into(),
+        ..Default::default()
+    };
+    now.listeners.push(second.clone());
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &now).unwrap();
+    assert!(is_todo(&r.state("idle-absent-light")));
+    r.apply("idle-absent-light").unwrap();
+    r.undo("idle-absent-light").unwrap();
+    let back = idle_settings(&r);
+    assert!(back.listeners.contains(&second));
+    assert!(back.listeners.iter().any(|l| l.on_timeout.contains("smc::kbd_backlight")));
+    assert_eq!(back.listeners.len(), original.listeners.len() + 1);
+
+    // The same for the flags.
+    let r = rig();
+    let settings = hyprforge_ecosystem::idle::Settings {
+        listeners: vec![step(150, "dim", true), step(300, "lock", false)],
+        ..Default::default()
+    };
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    r.apply("idle-inhibitors").unwrap();
+    let mut now = idle_settings(&r);
+    now.listeners[1].ignore_inhibit = true;
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &now).unwrap();
+    r.apply("idle-inhibitors").unwrap();
+    r.undo("idle-inhibitors").unwrap();
+    assert!(idle_settings(&r).listeners.iter().all(|l| l.ignore_inhibit), "both come back");
+}
+
+/// A record written before the resume command was kept for each step: a
+/// later apply merges into it, and what it never recorded matches on
+/// timeout and command alone instead of demanding an empty resume.
+#[test]
+fn an_old_record_without_resume_commands_still_undoes_after_a_later_apply() {
+    let r = rig();
+    let mut with_resume = step(150, "dim", false);
+    with_resume.on_resume = "brightnessctl -r".into();
+    let settings = hyprforge_ecosystem::idle::Settings {
+        listeners: vec![with_resume, step(300, "lock", true)],
+        ..Default::default()
+    };
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    std::fs::create_dir_all(r.env.hyprforge_dir()).unwrap();
+    std::fs::write(
+        r.env.setup_toml(),
+        "[items.idle-inhibitors]\napplied = \"x\"\n[items.idle-inhibitors.change]\nkind = \"idle-inhibitors\"\nlisteners = [[150, \"dim\"]]\n",
+    )
+    .unwrap();
+    r.apply("idle-inhibitors").unwrap();
+    r.undo("idle-inhibitors").unwrap();
+    let back = idle_settings(&r);
+    assert!(back.listeners.iter().all(|l| l.ignore_inhibit), "both come back: {back:?}");
+}
+
+/// "Keyboard light" is said only of a keyboard light.
+#[test]
+fn the_step_calls_a_light_a_keyboard_light_only_when_it_is_one() {
+    let r = rig();
+    let State::Todo { what } = r.state("idle-absent-light") else { panic!() };
+    assert!(what.contains("keyboard light"), "{what}");
+    let settings = hyprforge_ecosystem::idle::Settings {
+        listeners: vec![step(150, "brightnessctl -sd amdgpu_bl0 set 10%", false)],
+        ..Default::default()
+    };
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    let State::Todo { what } = r.state("idle-absent-light") else { panic!() };
+    assert_eq!(what, "Stop changing a light this machine doesn't have (amdgpu_bl0)");
+}
+
+/// A machine whose `class` exists but lists neither kind of light has no
+/// lights: that is an answer, not "cannot tell".
+#[test]
+fn a_machine_with_no_lights_at_all_is_asked_not_given_up_on() {
+    let r = rig();
+    std::fs::remove_dir_all(r.env.sys_dir.join("class")).unwrap();
+    std::fs::create_dir_all(r.env.sys_dir.join("class")).unwrap();
+    assert!(is_todo(&r.state("idle-absent-light")));
+}
+
 /// The lock command in the user's own hypridle.conf is what runs today,
 /// and the item says what it would replace.
 #[test]
@@ -742,7 +1120,7 @@ fn a_check_that_cannot_read_its_file_is_unknown_never_done() {
     ] {
         std::fs::write(path, "= not toml").unwrap();
     }
-    for id in ["bind-files", "idle-lock", "idle-dispatch", "lock-restore", "notif-blur", "gtk-portal"] {
+    for id in ["bind-files", "idle-lock", "idle-dispatch", "idle-inhibitors", "idle-absent-light", "lock-restore", "notif-blur", "gtk-portal"] {
         assert!(matches!(r.state(id), State::Unknown { .. }), "{id}: {:?}", r.state(id));
     }
 }

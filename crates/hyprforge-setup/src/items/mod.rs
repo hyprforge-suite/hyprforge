@@ -18,6 +18,8 @@ mod filemanager;
 mod fingerprint;
 mod gtk;
 mod idle;
+mod idle_absent_light;
+mod idle_inhibitors;
 mod lock_restore;
 mod portal;
 pub(crate) mod recorder;
@@ -88,6 +90,8 @@ enum Kind {
     Bind(&'static binds::BindSpec),
     IdleLock,
     IdleDispatch,
+    IdleInhibitors,
+    IdleAbsentLight,
     LockRestore,
     Blur(&'static blur::BlurSpec),
     Defaults(&'static defaults::DefaultsSpec),
@@ -120,7 +124,7 @@ impl Item {
             Kind::PolkitAgent => &["hyprforge-polkit"],
             Kind::Bind(spec) => spec.requires,
             Kind::IdleLock => &["hypridle", "hyprforge-lock"],
-            Kind::IdleDispatch => &["hypridle"],
+            Kind::IdleDispatch | Kind::IdleInhibitors | Kind::IdleAbsentLight => &["hypridle"],
             Kind::LockRestore => &["hyprforge-lock"],
             Kind::Blur(spec) => spec.requires,
             Kind::Defaults(spec) => spec.requires,
@@ -154,6 +158,8 @@ impl Item {
             Kind::Bind(spec) => binds::check(cx, spec),
             Kind::IdleLock => idle::check(cx),
             Kind::IdleDispatch => idle::check_dispatch(cx),
+            Kind::IdleInhibitors => idle_inhibitors::check(cx),
+            Kind::IdleAbsentLight => idle_absent_light::check(cx),
             Kind::LockRestore => lock_restore::check(cx),
             Kind::Blur(spec) => blur::check(cx, spec),
             Kind::Defaults(spec) => defaults::check(cx, spec),
@@ -176,6 +182,8 @@ impl Item {
             Kind::Bind(spec) => binds::apply(cx, spec),
             Kind::IdleLock => idle::apply(cx),
             Kind::IdleDispatch => idle::apply_dispatch(cx),
+            Kind::IdleInhibitors => idle_inhibitors::apply(cx),
+            Kind::IdleAbsentLight => idle_absent_light::apply(cx),
             Kind::LockRestore => lock_restore::apply(cx),
             Kind::Blur(spec) => blur::apply(cx, spec),
             Kind::Defaults(spec) => defaults::apply(cx, spec),
@@ -203,6 +211,12 @@ impl Item {
             (Kind::Bind(spec), Change::Bind { name }) => binds::undo(cx, spec, name),
             (Kind::IdleLock, Change::IdleLock { previous }) => idle::undo(cx, previous),
             (Kind::IdleDispatch, Change::IdleDispatch { previous }) => idle::undo_dispatch(cx, previous),
+            (Kind::IdleInhibitors, Change::IdleInhibitors { listeners, resumes }) => {
+                idle_inhibitors::undo(cx, listeners, resumes)
+            },
+            (Kind::IdleAbsentLight, Change::IdleRemoved { listeners, positions }) => {
+                idle_absent_light::undo(cx, listeners, positions)
+            },
             (Kind::LockRestore, Change::LockRestore { previous }) => {
                 lock_restore::undo(cx, previous.as_ref())
             }
@@ -232,7 +246,7 @@ impl Item {
 }
 
 /// Every item, in order. See the module doc for why the order matters.
-pub static ITEMS: [Item; 26] = [
+pub static ITEMS: [Item; 28] = [
     Item::new(
         "wiring",
         "Connect Hyprforge to your Hyprland config",
@@ -337,6 +351,20 @@ pub static ITEMS: [Item; 26] = [
         "Idle commands imported from an older hypridle.conf call `hyprctl dispatch dpms` in a form a Lua Hyprland config rejects, so the screen never turns off; this rewrites them.",
         true,
         Kind::IdleDispatch,
+    ),
+    Item::new(
+        "idle-inhibitors",
+        "Let videos, games and Keep awake keep the screen on",
+        "Some of your idle steps are set to run even while a video, a game or Keep awake is keeping the screen on, so the screen dims, locks or goes black in the middle of a film. This turns that off for each of them.",
+        true,
+        Kind::IdleInhibitors,
+    ),
+    Item::new(
+        "idle-absent-light",
+        "Stop dimming a light this machine doesn't have",
+        "An idle step changes a light this machine doesn't have, such as an Apple keyboard light, so it can only fail. This removes it; undo puts it back.",
+        true,
+        Kind::IdleAbsentLight,
     ),
     Item::new(
         "lock-restore",
@@ -449,6 +477,8 @@ mod tests {
                 "bind-procman",
                 "idle-lock",
                 "idle-dispatch",
+                "idle-inhibitors",
+                "idle-absent-light",
                 "lock-restore",
                 "notif-blur",
                 "polkit-blur",

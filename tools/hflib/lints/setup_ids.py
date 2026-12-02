@@ -20,6 +20,8 @@ from pathlib import Path
 ON_SETTINGS_ONLY = {
     "wiring": "the require lines serve every page",
     "idle-dispatch": "the idle commands are the user's own",
+    "idle-inhibitors": "the idle steps are the user's own, and no component made them",
+    "idle-absent-light": "the idle steps are the user's own, and no component made them",
 }
 
 items = re.findall(r'Item::new\(\s*"([^"]+)"', Path("crates/hyprforge-setup/src/items/mod.rs").read_text())

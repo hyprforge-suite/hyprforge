@@ -275,13 +275,10 @@ struct Call {
     saves: Vec<std::ops::Range<usize>>,
 }
 
-/// Every `brightnessctl` call in a shell command.
-///
-/// Not a shell parser: words split on whitespace, and `;`, `|` and `&`
-/// start a new command. Quoting is not understood, which can only make a
-/// call unrecognisable (a quoted `'brightnessctl` is not the program) and
-/// so unflagged — the safe direction for a warning.
-fn brightnessctl_calls(command: &str) -> Vec<Call> {
+/// The words of a shell command as `(start, end)` byte ranges, grouped by
+/// the simple command each belongs to. Not a shell parser: see
+/// [`brightnessctl_calls`].
+fn segments(command: &str) -> Vec<Vec<(usize, usize)>> {
     // (start, end) of each word, grouped by the command it belongs to.
     let mut segments: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
     let mut start = None;
@@ -299,6 +296,17 @@ fn brightnessctl_calls(command: &str) -> Vec<Call> {
         }
     }
 
+    segments
+}
+
+/// Every `brightnessctl` call in a shell command.
+///
+/// Not a shell parser: words split on whitespace, and `;`, `|` and `&`
+/// start a new command. Quoting is not understood, which can only make a
+/// call unrecognisable (a quoted `'brightnessctl` is not the program) and
+/// so unflagged — the safe direction for a warning.
+fn brightnessctl_calls(command: &str) -> Vec<Call> {
+    let segments = segments(command);
     let mut out = Vec::new();
     for words in segments {
         let Some(&(s, e)) = words.first() else { continue };
@@ -445,6 +453,177 @@ impl Settings {
         out.listeners[index].on_timeout = fixed;
         Some(out)
     }
+}
+
+// --- Steps that ignore what keeps the screen on, and a light that is not here ----
+//
+// Two more warnings, with the same rule as the one above: never part of
+// [`Settings::invalid`], because `invalid` doubles as the filter `generate`
+// uses and a listener dropped from the file is a step that silently stops
+// happening. Setup's items repair them, with the user's say-so, and record
+// what they changed.
+
+impl Settings {
+    /// Listeners that run even while a video, a game or Keep awake is
+    /// holding the screen on, with what to say about it. A warning, never
+    /// a filter: see the note above.
+    ///
+    /// hypridle skips every timer while something blocks idle, so a
+    /// listener that ignores that fires through a film anyway — dimming,
+    /// locking, switching the screen off. The flag is for a cosmetic step
+    /// nobody watching would mind, and nothing here generates one.
+    pub fn ignoring_inhibitors(&self) -> Vec<(usize, String)> {
+        self.listeners
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.ignore_inhibit)
+            .map(|(i, _)| {
+                (
+                    i,
+                    "Runs even while a video, a game or Keep awake is keeping the screen on".to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// Listeners that do nothing but change a light which `present` does
+    /// not list — `brightnessctl`'s `-d`/`--device` names it, shell-glob
+    /// matched as brightnessctl does — with what to say about it. Again a
+    /// warning, never a filter.
+    ///
+    /// Only a listener whose whole job is `brightnessctl` is reported: one
+    /// that also runs something else is not "the keyboard light", and
+    /// removing it would remove the something else. A device pattern this
+    /// cannot match with certainty (`[` classes), or a class other than
+    /// `backlight` and `leds`, is left alone: "cannot tell" is never
+    /// "absent".
+    pub fn absent_devices(&self, present: &[String]) -> Vec<(usize, String)> {
+        self.absent_names(present)
+            .into_iter()
+            .map(|(i, names)| {
+                let which = names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
+                (i, format!("Changes the light {which}, which this machine doesn't have"))
+            })
+            .collect()
+    }
+
+    /// The light names behind [`Settings::absent_devices`], each once, in
+    /// the order they are first met — for a sentence that names them.
+    pub fn absent_light_names(&self, present: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for (_, names) in self.absent_names(present) {
+            for n in names {
+                if !out.contains(&n) {
+                    out.push(n);
+                }
+            }
+        }
+        out
+    }
+
+    fn absent_names(&self, present: &[String]) -> Vec<(usize, Vec<String>)> {
+        let mut out = Vec::new();
+        for (i, l) in self.listeners.iter().enumerate() {
+            if !only_brightnessctl(&l.on_timeout) || !(l.on_resume.trim().is_empty() || only_brightnessctl(&l.on_resume)) {
+                continue;
+            }
+            let mut absent: Vec<String> = Vec::new();
+            let mut judgeable = true;
+            for call in brightnessctl_calls(&l.on_timeout).into_iter().chain(brightnessctl_calls(&l.on_resume)) {
+                let (class, device) = call.target;
+                // A call naming no device (or `--device` with no value)
+                // acts on brightnessctl's default light, which is here: the
+                // listener is not only about the absent one.
+                let Some(device) = device else {
+                    judgeable = false;
+                    break;
+                };
+                let known_class = matches!(class.as_deref(), None | Some("backlight") | Some("leds"));
+                match glob_matches_any(&device, present) {
+                    Some(false) if known_class => {
+                        if !absent.contains(&device) {
+                            absent.push(device);
+                        }
+                    }
+                    // Present, or not something this can judge.
+                    _ => {
+                        judgeable = false;
+                        break;
+                    }
+                }
+            }
+            if judgeable && !absent.is_empty() {
+                out.push((i, absent));
+            }
+        }
+        out
+    }
+}
+
+/// Whether every simple command in `command` is `brightnessctl`, and
+/// there is at least one. A command that substitutes, redirects or groups
+/// (`$`, a backtick, parentheses, `<`, `>`) can run something the first
+/// word of each segment does not show, so it is never "only" anything.
+fn only_brightnessctl(command: &str) -> bool {
+    if command.contains(['$', '`', '(', ')', '<', '>']) {
+        return false;
+    }
+    let segments: Vec<_> = segments(command).into_iter().filter(|w| !w.is_empty()).collect();
+    !segments.is_empty()
+        && segments.iter().all(|words| {
+            let (s, e) = words[0];
+            command[s..e].rsplit('/').next() == Some("brightnessctl")
+        })
+}
+
+/// Whether `pattern` matches any of `names`, with `*` and `?` as in a
+/// shell; `None` for a pattern this does not fully understand (a `[`
+/// class, a quote, an escape or an expansion), so the caller can leave it alone.
+fn glob_matches_any(pattern: &str, names: &[String]) -> Option<bool> {
+    if pattern.contains(['[', '\\', '\'', '"', '$', '`']) {
+        return None;
+    }
+    let pattern: Vec<char> = pattern.chars().collect();
+    Some(names.iter().any(|n| glob(&pattern, &n.chars().collect::<Vec<_>>())))
+}
+
+fn glob(pattern: &[char], name: &[char]) -> bool {
+    match pattern.split_first() {
+        None => name.is_empty(),
+        Some(('*', rest)) => (0..=name.len()).any(|skip| glob(rest, &name[skip..])),
+        Some(('?', rest)) => name.split_first().is_some_and(|(_, tail)| glob(rest, tail)),
+        Some((c, rest)) => name.split_first().is_some_and(|(n, tail)| n == c && glob(rest, tail)),
+    }
+}
+
+/// The names of the lights this machine has: what is under
+/// `<sys>/class/backlight` and `<sys>/class/leds`, which is where
+/// `brightnessctl` looks.
+///
+/// A class directory that does not exist is an empty class (a machine
+/// with no screen backlight has no `backlight`), and a machine with
+/// neither has no lights. `<sys>/class` itself missing is different: that
+/// is a `sys` which is not sysfs, and so is every other read error
+/// (a file where a directory should be, a permission). The caller must
+/// never read "could not look" as "nothing is there", which would call
+/// every light absent.
+pub fn present_lights(sys: &std::path::Path) -> std::io::Result<Vec<String>> {
+    let class_dir = sys.join("class");
+    std::fs::read_dir(&class_dir)?;
+    let mut names = Vec::new();
+    for class in ["backlight", "leds"] {
+        match std::fs::read_dir(class_dir.join(class)) {
+            Ok(entries) => {
+                for entry in entries {
+                    names.push(entry?.file_name().to_string_lossy().into_owned());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    names.sort();
+    Ok(names)
 }
 
 /// Renders the generated `idle.conf`.
@@ -773,5 +952,111 @@ mod tests {
         let out = generate(&Settings::default());
         assert!(out.starts_with("# Generated by Hyprforge"));
         assert!(!out.contains("listener {"));
+    }
+
+    // --- ignoring inhibitors and absent lights ------------------------------
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_listener_that_ignores_what_keeps_the_screen_on_is_reported_and_still_written() {
+        let mut dim = listener(150, "brightnessctl -s set 10%");
+        dim.ignore_inhibit = true;
+        let s = Settings { listeners: vec![dim, listener(300, "loginctl lock-session")], ..Settings::default() };
+        let found = s.ignoring_inhibitors();
+        assert_eq!(found.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0]);
+        assert!(found[0].1.contains("video"), "{}", found[0].1);
+        assert!(s.invalid().is_empty(), "a warning, never a filter");
+        assert!(generate(&s).contains("ignore_inhibit = true"));
+    }
+
+    #[test]
+    fn a_light_the_machine_does_not_have_is_found_by_its_name() {
+        let s = Settings {
+            listeners: vec![
+                listener(150, "brightnessctl -sd smc::kbd_backlight set 0"),
+                listener(150, "brightnessctl -s set 10%"),
+            ],
+            ..Settings::default()
+        };
+        let present = names(&["nvidia_wmi_ec_backlight", "chromeos:white:power", "phy0-led"]);
+        let found = s.absent_devices(&present);
+        assert_eq!(found.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0]);
+        assert!(found[0].1.contains("smc::kbd_backlight"), "{}", found[0].1);
+        assert_eq!(s.absent_light_names(&present), ["smc::kbd_backlight"]);
+        assert!(s.invalid().is_empty(), "a warning, never a filter");
+    }
+
+    #[test]
+    fn a_light_that_is_here_is_not_absent_and_a_glob_matches_as_a_shell_does() {
+        let s = Settings {
+            listeners: vec![
+                listener(10, "brightnessctl -d nvidia_wmi_ec_backlight set 5%"),
+                listener(20, "brightnessctl --device=nvidia* set 0"),
+                listener(30, "brightnessctl -d smc::?bd_backlight set 0"),
+            ],
+            ..Settings::default()
+        };
+        let present = names(&["nvidia_wmi_ec_backlight", "chromeos:white:power", "phy0-led"]);
+        assert_eq!(s.absent_devices(&present).iter().map(|(i, _)| *i).collect::<Vec<_>>(), [2]);
+        assert!(glob_matches_any("smc::?bd_backlight", &names(&["smc::kbd_backlight"])) == Some(true));
+        assert!(glob_matches_any("smc::*", &names(&["smc::kbd_backlight"])) == Some(true));
+        assert!(glob_matches_any("kbd", &names(&["smc::kbd_backlight"])) == Some(false));
+    }
+
+    #[test]
+    fn what_cannot_be_judged_is_left_alone() {
+        let present = names(&["nvidia_wmi_ec_backlight"]);
+        for command in [
+            // Also does something else: not "the light".
+            "brightnessctl -d smc::kbd_backlight set 0 && notify-send dimmed",
+            // A bracket class this does not match.
+            "brightnessctl -d 'smc::[a-z]bd' set 0",
+            // A class brightnessctl knows and this does not.
+            "brightnessctl -c input -d smc::kbd_backlight set 0",
+            // A call that names a light that is here beside one that is not.
+            "brightnessctl -d nvidia_wmi_ec_backlight set 5% && brightnessctl -d smc::kbd_backlight set 0",
+            // A quoted name: the shell would strip the quotes, this does not.
+            "brightnessctl -d 'smc::kbd_backlight' set 0",
+            // No device named at all.
+            "brightnessctl set 0",
+            // A call with no device acts on the default light, which is here.
+            "brightnessctl -sd smc::kbd_backlight set 0; brightnessctl -s set 10%",
+            "brightnessctl -sd smc::kbd_backlight set 0; brightnessctl -c leds set 0",
+            "brightnessctl -sd smc::kbd_backlight set 0; brightnessctl --device",
+            // Something the first word of each command does not show.
+            "brightnessctl -d smc::kbd_backlight set 0 $(loginctl lock-session)",
+            "brightnessctl -d smc::kbd_backlight set 0 `loginctl lock-session`",
+            "brightnessctl -d smc::kbd_backlight set 0 > >(loginctl lock-session)",
+            "brightnessctl -d smc::kbd_backlight set 0 > /tmp/out",
+            "brightnessctl -d smc::kbd_backlight set 0 < /tmp/in",
+            "(brightnessctl -d smc::kbd_backlight set 0)",
+        ] {
+            let s = Settings { listeners: vec![listener(60, command)], ..Settings::default() };
+            assert!(s.absent_devices(&present).is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn present_lights_lists_both_classes_and_a_machine_with_neither_has_no_lights() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(present_lights(dir.path()).is_err(), "no class directory at all is not 'no lights'");
+        std::fs::create_dir_all(dir.path().join("class")).unwrap();
+        assert_eq!(present_lights(dir.path()).unwrap(), Vec::<String>::new());
+        std::fs::create_dir_all(dir.path().join("class/leds/chromeos:white:power")).unwrap();
+        assert_eq!(present_lights(dir.path()).unwrap(), ["chromeos:white:power"]);
+        std::fs::create_dir_all(dir.path().join("class/backlight/nvidia_wmi_ec_backlight")).unwrap();
+        assert_eq!(present_lights(dir.path()).unwrap(), ["chromeos:white:power", "nvidia_wmi_ec_backlight"]);
+    }
+
+    #[test]
+    fn a_light_list_that_cannot_be_read_is_an_error_not_an_empty_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("class/backlight")).unwrap();
+        // A file where the directory should be: ENOTDIR, not "nothing here".
+        std::fs::write(dir.path().join("class/leds"), "").unwrap();
+        assert!(present_lights(dir.path()).is_err());
     }
 }

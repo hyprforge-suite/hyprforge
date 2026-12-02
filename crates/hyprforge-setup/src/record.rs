@@ -98,6 +98,30 @@ pub enum Change {
     /// `idle.toml` before its commands were moved to the Lua dispatch
     /// form, whole: undo puts it back only if nobody has edited it since.
     IdleDispatch { previous: hyprforge_ecosystem::idle::Settings },
+    /// Listeners whose `ignore_inhibit` was turned off, each by what it
+    /// runs — `(timeout, on_timeout)` — and not by its place in the list,
+    /// which shifts whenever the user edits. Undo turns the flag back on
+    /// for the ones still there.
+    ///
+    /// `resumes` is each one's `on_resume`, in the same order, so that a
+    /// step the user added since with the same timeout and command but a
+    /// different resume is not mistaken for it. Empty in a record written
+    /// before it existed, which then matches on the first two alone.
+    IdleInhibitors {
+        listeners: Vec<(u32, String)>,
+        #[serde(default, with = "maybe_strings")]
+        resumes: Vec<Option<String>>,
+    },
+    /// Listeners removed because they change a light this machine does not
+    /// have, whole, so undo can put back exactly what was written.
+    ///
+    /// `positions` is where each stood in the list, so undo puts it back
+    /// there and not at the end; a hint, clamped to the list as it is now.
+    IdleRemoved {
+        listeners: Vec<hyprforge_ecosystem::idle::Listener>,
+        #[serde(default)]
+        positions: Vec<usize>,
+    },
     /// `misc:allow_session_lock_restore` set in `system.toml`, and what
     /// `system.toml` held for it before — absent when it did not own the
     /// key, so undo gives it back to Hyprland and the user's own config
@@ -212,6 +236,40 @@ pub fn save(path: &Path, record: &Record) -> Result<(), RecordError> {
         .map_err(|source| RecordError::Write { path: path.display().to_string(), source })
 }
 
+/// `Vec<Option<String>>` as TOML can hold it: TOML has no null, so an
+/// array containing `None` does not serialise at all. Each entry is written
+/// as an array of zero or one strings — `[]` is "not recorded". A bare
+/// string is read too (`""` meaning "not recorded"), so that either shape
+/// anyone might have written or expected by hand loads, and an entry of
+/// more than one string is an error rather than a guess.
+mod maybe_strings {
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(values: &[Option<String>], s: S) -> Result<S::Ok, S::Error> {
+        let wrapped: Vec<Vec<&str>> = values.iter().map(|v| v.as_deref().into_iter().collect()).collect();
+        wrapped.serialize(s)
+    }
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Entry {
+        Bare(String),
+        Wrapped(Vec<String>),
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Option<String>>, D::Error> {
+        Vec::<Entry>::deserialize(d)?
+            .into_iter()
+            .map(|entry| match entry {
+                Entry::Bare(s) => Ok(Some(s).filter(|s| !s.is_empty())),
+                Entry::Wrapped(mut v) if v.len() <= 1 => Ok(v.pop()),
+                Entry::Wrapped(v) => Err(D::Error::invalid_length(v.len(), &"zero or one resume command")),
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +285,19 @@ mod tests {
             },
             Change::Bind { name: "hyprforge-files-1".into() },
             Change::IdleLock { previous: "hyprlock".into() },
+            Change::IdleInhibitors {
+                listeners: vec![(150, "brightnessctl -s set 10%".into()), (300, "loginctl lock-session".into())],
+                resumes: vec![Some("brightnessctl -r".into()), None],
+            },
+            Change::IdleRemoved {
+                listeners: vec![hyprforge_ecosystem::idle::Listener {
+                    timeout: 150,
+                    on_timeout: "brightnessctl -sd smc::kbd_backlight set 0".into(),
+                    on_resume: "brightnessctl -rd smc::kbd_backlight".into(),
+                    ignore_inhibit: true,
+                }],
+                positions: vec![1],
+            },
             Change::LockRestore { previous: None },
             Change::LockRestore { previous: Some(hyprforge_core::hlconfig::Value::Bool(false)) },
             Change::LayerRules { names: vec!["hyprforge-notif-blur".into()], previous: vec![] },
@@ -282,5 +353,37 @@ mod tests {
         let err = load(&path).unwrap_err();
         assert!(matches!(err, RecordError::Parse { .. }));
         assert!(err.to_string().contains("Fix or remove"), "{err}");
+    }
+
+    fn record_with_resumes(resumes: &str) -> Result<Record, RecordError> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("setup.toml");
+        std::fs::write(
+            &path,
+            format!(
+                "[items.idle-inhibitors]\napplied = \"x\"\n[items.idle-inhibitors.change]\n\
+                 kind = \"idle-inhibitors\"\nlisteners = [[150, \"a\"], [300, \"b\"]]\nresumes = {resumes}\n"
+            ),
+        )
+        .unwrap();
+        load(&path)
+    }
+
+    fn resumes_of(record: &Record) -> Vec<Option<String>> {
+        let Change::IdleInhibitors { resumes, .. } = &record.items["idle-inhibitors"].change else { panic!() };
+        resumes.clone()
+    }
+
+    #[test]
+    fn a_recorded_resume_entry_with_more_than_one_command_is_an_unreadable_record() {
+        assert!(matches!(record_with_resumes("[[\"a\", \"b\"], []]"), Err(RecordError::Parse { .. })));
+    }
+
+    #[test]
+    fn a_bare_string_resume_is_read_and_an_empty_one_is_not_recorded() {
+        let record = record_with_resumes("[\"brightnessctl -r\", \"\"]").unwrap();
+        assert_eq!(resumes_of(&record), [Some("brightnessctl -r".to_string()), None]);
+        let record = record_with_resumes("[[\"x\"], []]").unwrap();
+        assert_eq!(resumes_of(&record), [Some("x".to_string()), None]);
     }
 }

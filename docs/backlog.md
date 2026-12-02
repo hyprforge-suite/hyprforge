@@ -108,6 +108,16 @@ someone watching the screen. Ranked by what each one unblocks.
   Proof is closing it both ways (last tab, titlebar ×) repeatedly with a
   drag done first, then `coredumpctl list hyprforge-files` showing
   nothing new, and the window still closing at once. *Added 2026-10-17.*
+- [check] **Apply the idle repair, then leave it idle with Keep awake
+  on.** Two Set up steps are written (2026-12-01, local `forge/sleep-wins`
+  branches here and in `crates/hyprforge-settings`, pushed nowhere): "Let
+  videos, games and Keep awake keep the screen on", which turns off the
+  four "even while something is blocking idle" switches in the user's
+  `idle.toml`, and "Stop dimming a keyboard light this machine doesn't
+  have". Both undo. After applying: Keep awake on, six minutes idle, and
+  the screen must not dim, lock or go black; `idle.toml` has no
+  `ignore_inhibit = true` left. A step that also does anything else, or
+  whose light cannot be judged, is left alone. *Added 2026-12-01.*
 - [chore] **The keep-awake list tells the truth now; merge it.** Only a
   program really holding the machine awake is listed: a logind inhibitor
   in `block` mode on `idle` or `sleep` (`InhibitorInfo::keeps_awake`).
@@ -392,6 +402,12 @@ Open work Claude can do unattended. Nothing here blocks a release.
   for the tray's icons (the suite has only the item side today); volume,
   network and battery from the libraries. After Sound.
   *Added 2026-10-11.*
+- [bug] **Writing `idle.toml` drops comments and any key this build does
+  not know.** Every writer of it re-serialises the whole file (the four
+  idle Set up steps and Settings' Idle page), so an older build can lose
+  a newer one's settings, and a hand-written comment never survives.
+  Files writes its config a line at a time through `toml_edit`; this
+  should too, before the idle model gains fields. *Added 2026-12-01.*
 - [bug] **Why receiving one D-Bus signal costs the tray ~45 wakeups.** After
   the 2026-10-17 work the tray idles at ~1,590 wakeups a minute, from
   ~3,400. Measured again 2026-10-18 (one thread, nothing else in the

@@ -1,0 +1,46 @@
+[general]
+lock_cmd = "pidof hyprforge-lock || hyprforge-lock"
+unlock_cmd = ""
+before_sleep_cmd = "loginctl lock-session"
+after_sleep_cmd = """hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'"""
+on_lock_cmd = ""
+on_unlock_cmd = ""
+ignore_dbus_inhibit = false
+ignore_systemd_inhibit = false
+ignore_wayland_inhibit = false
+
+[[listener]]
+timeout = 150
+on_timeout = "brightnessctl -s set 10"
+on_resume = "brightnessctl -r"
+ignore_inhibit = true
+
+[[listener]]
+timeout = 150
+on_timeout = "brightnessctl -sd smc::kbd_backlight set 0"
+on_resume = "brightnessctl -rd smc::kbd_backlight"
+ignore_inhibit = true
+
+[[listener]]
+timeout = 300
+on_timeout = "loginctl lock-session"
+on_resume = ""
+ignore_inhibit = true
+
+[[listener]]
+timeout = 330
+on_timeout = """hyprctl dispatch 'hl.dsp.dpms({ action = "off" })'"""
+on_resume = """hyprctl dispatch 'hl.dsp.dpms({ action = "on" })' && brightnessctl -r"""
+ignore_inhibit = false
+
+[[listener]]
+timeout = 1800
+on_timeout = "systemctl suspend"
+on_resume = ""
+ignore_inhibit = false
+
+[[listener]]
+timeout = 300
+on_timeout = "brightnessctl set 0"
+on_resume = "brightnessctl -r"
+ignore_inhibit = true

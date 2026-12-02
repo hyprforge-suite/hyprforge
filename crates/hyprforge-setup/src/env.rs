@@ -31,6 +31,10 @@ pub struct Env {
     pub vendor_pam_dir: PathBuf,
     /// `/usr/lib/security` — where PAM's modules are.
     pub pam_modules: PathBuf,
+    /// `/sys` — where the kernel lists the lights this machine has. Rooted
+    /// under the test directory in tests, so what is "present" is whatever
+    /// the test built and never the machine running it.
+    pub sys_dir: PathBuf,
 }
 
 impl Env {
@@ -46,6 +50,7 @@ impl Env {
             pam_dir: PathBuf::from("/etc/pam.d"),
             vendor_pam_dir: PathBuf::from("/usr/lib/pam.d"),
             pam_modules: PathBuf::from("/usr/lib/security"),
+            sys_dir: PathBuf::from("/sys"),
         }
     }
 
@@ -63,6 +68,7 @@ impl Env {
             pam_dir: root.join("pam.d"),
             vendor_pam_dir: root.join("vendor-pam.d"),
             pam_modules: root.join("security"),
+            sys_dir: root.join("sys"),
             config_home,
             data_home,
         }
@@ -205,6 +211,7 @@ mod tests {
             env.file_manager1_service(),
             env.mimeapps_list(),
             env.hypridle_conf(),
+            env.sys_dir.clone(),
         ] {
             assert!(path.starts_with(root), "{}", path.display());
         }
