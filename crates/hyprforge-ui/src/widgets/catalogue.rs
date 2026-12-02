@@ -15,7 +15,7 @@ use iced::{window, Color, Element, Length, Rectangle, Size};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 const COLUMN_WIDTH: f32 = 680.0;
-const COLUMN_HEIGHT: f32 = 2640.0;
+const COLUMN_HEIGHT: f32 = 3000.0;
 
 /// One density's column: every control, each in its row.
 fn column_of(density: Density) -> Element<'static, ()> {
@@ -94,6 +94,29 @@ fn column_of(density: Density) -> Element<'static, ()> {
         setting_list(links),
         state_line(Some(crate::glyph::battery(0.62, 14.0, theme::text(), theme::text())), "62%, about 3 hours left", None, scale),
         setting_list([waiting]),
+        section_heading("Networks: a lock, bars and a verb", scale),
+        setting_list([
+            LinkRow::new("Home-5G", (), scale)
+                .hint(hint_text("Connected", scale))
+                .trailing(crate::glyph::mark(crate::glyph::Mark::Lock, 16.0, theme::text_dim()))
+                .trailing(crate::glyph::signal(82, 16.0, theme::text(), theme::text_dim()))
+                .into(),
+            LinkRow::new("Neighbours", (), scale)
+                .trailing(crate::glyph::mark(crate::glyph::Mark::Lock, 16.0, theme::text_dim()))
+                .trailing(crate::glyph::signal(45, 16.0, theme::text(), theme::text_dim()))
+                .trailing(secondary_button("Connect").on_press(()))
+                .into(),
+            SettingRow::new("A network with no page of its own", scale)
+                .control(row![
+                    crate::glyph::signal(20, 16.0, theme::text(), theme::text_dim()),
+                    Space::new().width(Length::Fixed(16.0)),
+                    secondary_button("Connect").on_press(()),
+                    chevron_space::<()>(scale),
+                ]
+                .align_y(iced::Alignment::Center))
+                .into(),
+            show_more_row(9, (), scale),
+        ]),
         section_heading("In a column narrower than 520: the switch and link stay, the rest move", scale),
         container(setting_list([
             setting_row(1, "Dropdown", None, dropdown(words.to_vec(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale), scale),

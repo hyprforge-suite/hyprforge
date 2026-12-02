@@ -47,8 +47,8 @@ pub use controls::{
 };
 pub use field::{inset_field_style, inset_input_style, search_field, token_field};
 pub use layout::{
-    hero_card, hint_text, page_header, page_heading, pending_bar, pending_label, setting_list,
-    setting_row, setting_row_style, state_line, status_dot, undo_bar, LinkRow, SettingRow,
+    hero_card, hint_text, page_header, chevron_space, page_heading, pending_bar, pending_label, setting_list,
+    setting_row, setting_row_style, show_more_row, state_line, status_dot, undo_bar, LinkRow, SettingRow,
     SETTING_ROW_GAP,
 };
 pub use marquee::{band_rect, edge_scroll, marquee, Marquee};

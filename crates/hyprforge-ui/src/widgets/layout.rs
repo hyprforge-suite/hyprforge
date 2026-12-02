@@ -242,6 +242,13 @@ impl<'a, Message: 'a> SettingRow<'a, Message> {
         }
     }
 
+    /// The label in the dim colour: a row that is not a setting but a way to
+    /// more of them.
+    pub(crate) fn dim_label(mut self) -> Self {
+        self.label = self.label.color(theme::text_dim());
+        self
+    }
+
     /// A dim line under the label.
     pub fn hint(mut self, hint: impl Into<Element<'a, Message>>) -> Self {
         self.hint = Some(hint.into());
@@ -409,6 +416,7 @@ pub struct LinkRow<'a, Message> {
     mark: Option<Element<'a, Message>>,
     waiting: bool,
     selected: bool,
+    trailing: Vec<Element<'a, Message>>,
     scale: FontScale,
 }
 
@@ -416,7 +424,7 @@ impl<'a, Message: Clone + 'a> LinkRow<'a, Message> {
     /// A link row saying `label` that sends `on_press` when pressed
     /// anywhere along it.
     pub fn new(label: impl IntoFragment<'a>, on_press: Message, scale: FontScale) -> Self {
-        Self { label: label.into_fragment(), on_press, value: None, tone: Tint::Dim, hint: None, mark: None, waiting: false, selected: false, scale }
+        Self { label: label.into_fragment(), on_press, value: None, tone: Tint::Dim, hint: None, mark: None, waiting: false, selected: false, trailing: Vec::new(), scale }
     }
 
     /// Where the thing stands, in the value position: "Home-5G".
@@ -445,6 +453,16 @@ impl<'a, Message: Clone + 'a> LinkRow<'a, Message> {
         self
     }
 
+    /// Something drawn after the value and before the chevron: a verb button,
+    /// a small glyph — the lock and signal bars of a network. Each is in its own
+    /// box, 16 from the one before it, and the last ends 20 before the chevron,
+    /// where a value would end. Call it once per element, in order. A row with
+    /// nothing trailing is exactly the row it was.
+    pub fn trailing(mut self, element: impl Into<Element<'a, Message>>) -> Self {
+        self.trailing.push(element.into());
+        self
+    }
+
     /// This row is the one Enter would open — a search result being
     /// walked through. It wears its hover look held on: the same surface a
     /// pointer over it shows, and no colour of its own.
@@ -462,20 +480,33 @@ impl<'a, Message: Clone + 'a> LinkRow<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<LinkRow<'a, Message>> for Element<'a, Message> {
     fn from(link: LinkRow<'a, Message>) -> Self {
-        let LinkRow { label, on_press, value, tone, hint, mark, waiting, selected, scale } = link;
+        let LinkRow { label, on_press, value, tone, hint, mark, waiting, selected, trailing, scale } = link;
         let color = match tone {
             Tint::Warning => theme::warning(),
             _ => theme::text_dim(),
         };
         // From the pictures, measured: the chevron's ink ends 6 short of the
         // controls' right edge, and the state ends 20 before the chevron.
-        let mut control = row![].spacing(scale.apply(20.0)).align_y(iced::Alignment::Center);
+        let has_trailing = !trailing.is_empty();
+        // 20 between the state and the chevron; with trailing elements, 16
+        // between each pair and the chevron's own 4 of left padding makes
+        // the last 20 (so a verb ends where a value would).
+        let mut control =
+            row![].spacing(scale.apply(if has_trailing { 16.0 } else { 20.0 })).align_y(iced::Alignment::Center);
         if let Some(value) = value {
             control = control.push(scaled_text(value, density::VALUE_TEXT_BASE, scale).color(color));
         }
+        for element in trailing {
+            control = control.push(container(element).center_y(Length::Shrink));
+        }
         control = control.push(
-            container(crate::glyph::chevron(crate::glyph::Chevron::Right, scale.apply(12.0), theme::text_dim()))
-                .padding(iced::Padding { right: scale.apply(6.0), ..iced::Padding::ZERO }),
+            container(crate::glyph::chevron(crate::glyph::Chevron::Right, scale.apply(12.0), theme::text_dim())).padding(
+                iced::Padding {
+                    right: scale.apply(6.0),
+                    left: if has_trailing { scale.apply(4.0) } else { 0.0 },
+                    ..iced::Padding::ZERO
+                },
+            ),
         );
         let mut line = SettingRow::new(label, scale).control(control).waiting(waiting).never_stacks();
         if let Some(hint) = hint {
@@ -498,6 +529,32 @@ impl<'a, Message: Clone + 'a> From<LinkRow<'a, Message>> for Element<'a, Message
             })
             .into()
     }
+}
+
+/// An empty box as wide as what a [`LinkRow`] puts after its verb: the 20
+/// before the chevron, the chevron's own box (6), and its 6 of right padding.
+/// A row with no page of its own puts this after its verb, so the verb ends
+/// where a linked row's verb does and the two lists read as one column.
+pub fn chevron_space<'a, Message: 'a>(scale: FontScale) -> Element<'a, Message> {
+    Space::new().width(Length::Fixed(scale.apply(20.0 + 6.0 + 6.0))).into()
+}
+
+/// "Show 9 more" as the last row of a list: dim, pressable along its whole
+/// width, no control, the row's 64 floor and the hairline above it like any
+/// other. (The Kept awake by button is a control *inside* a row, not this.)
+pub fn show_more_row<'a, Message: Clone + 'a>(hidden: usize, on_press: Message, scale: FontScale) -> Element<'a, Message> {
+    let line: Element<'a, Message> = SettingRow::new(format!("Show {hidden} more"), scale).dim_label().never_stacks().into();
+    button(line)
+        .width(Length::Fill)
+        .padding(0)
+        .on_press(on_press)
+        .style(|_t: &iced::Theme, status| button::Style {
+            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                .then(|| Background::Color(theme::row_tint())),
+            text_color: theme::text_dim(),
+            ..button::Style::default()
+        })
+        .into()
 }
 
 /// A line saying how things stand — "62%, about 3 hours left" — with an
@@ -1446,5 +1503,143 @@ mod tests {
         let mut narrow = setting_row(1, "Label", None, dropdown_for(scale), scale);
         let mut wide = setting_row(1, "Label", None, dropdown_for(scale), scale);
         assert!((measure(&mut narrow, 400.0).height - measure(&mut wide, 900.0).height).abs() < 0.01);
+    }
+
+    // --- trailing glyphs, chevron space, Show N more ----------------------
+
+    /// A solid red box: the one colour nothing else in a row is, so its
+    /// edges can be found.
+    fn red_box(w: f32, h: f32) -> Element<'static, ()> {
+        iced::widget::container(Space::new())
+            .width(Length::Fixed(w))
+            .height(Length::Fixed(h))
+            .style(|_t: &iced::Theme| container::Style {
+                background: Some(Background::Color(iced::Color::from_rgb(1.0, 0.0, 0.0))),
+                ..container::Style::default()
+            })
+            .into()
+    }
+
+    /// The runs of pure red across the middle of a drawing, as logical
+    /// `(left, right)` pairs. (The rig's pixels are BGRA.)
+    fn red_runs(pixels: &tiny_skia::Pixmap) -> Vec<(f32, f32)> {
+        let w = pixels.width() as usize;
+        let y = (32.0 * SCALE) as usize;
+        let red = |x: usize| pixels.data()[(y * w + x) * 4..][..3] == [0, 0, 255];
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        for x in (0..w).filter(|&x| red(x)) {
+            match runs.last_mut() {
+                Some(r) if x == r.1 + 1 => r.1 = x,
+                _ => runs.push((x, x)),
+            }
+        }
+        runs.into_iter().map(|(a, b)| (a as f32 / SCALE, (b + 1) as f32 / SCALE)).collect()
+    }
+
+    /// A row with nothing trailing is the row it was: pixel for pixel the
+    /// old tree, a state and a chevron 20 apart.
+    #[test]
+    fn a_link_row_with_nothing_trailing_draws_exactly_as_before() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let now: Element<'static, ()> = LinkRow::new("Label", (), scale).value("Home-5G").into();
+            let before: Element<'static, ()> = {
+                let control = row![
+                    scaled_text("Home-5G", density::VALUE_TEXT_BASE, scale).color(theme::text_dim()),
+                    container(crate::glyph::chevron(crate::glyph::Chevron::Right, 12.0, theme::text_dim()))
+                        .padding(iced::Padding { right: 6.0, ..iced::Padding::ZERO }),
+                ]
+                .spacing(20.0)
+                .align_y(iced::Alignment::Center);
+                let line: Element<'static, ()> = SettingRow::new("Label", scale).control(control).never_stacks().into();
+                iced::widget::button(line)
+                    .width(Length::Fill)
+                    .padding(0)
+                    .on_press(())
+                    .style(|_t: &iced::Theme, _s| iced::widget::button::Style { text_color: theme::text(), ..Default::default() })
+                    .into()
+            };
+            assert!(ink(now, 600, 70).data() == ink(before, 600, 70).data(), "a link row with nothing trailing changed");
+        });
+    }
+
+    /// Trailing elements are 16 apart, and the last ends 20 before the
+    /// chevron — where a state phrase would end.
+    #[test]
+    fn a_link_rows_trailing_glyphs_sit_before_its_chevron_sixteen_apart() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let row: Element<'static, ()> =
+                LinkRow::new("Label", (), scale).trailing(red_box(10.0, 10.0)).trailing(red_box(14.0, 10.0)).into();
+            let pixels = ink(row, 600, 70);
+            let runs = red_runs(&pixels);
+            assert_eq!(runs.len(), 2, "{runs:?}");
+            assert!((runs[1].0 - runs[0].1 - 16.0).abs() <= 1.0, "the glyphs are {} apart", runs[1].0 - runs[0].1);
+            // The chevron's ink: the first non-red lit pixel after the last box.
+            let w = pixels.width() as usize;
+            let after = ((runs[1].1 + 2.0) * SCALE) as usize;
+            // The chevron's arms are at its top and bottom: look down the whole column.
+            let chevron = (after..w)
+                .find(|&x| (((20.0 * SCALE) as usize)..((50.0 * SCALE) as usize)).any(|y| pixels.data()[(y * w + x) * 4..][..3] != [0, 0, 0][..]))
+                .expect("no chevron") as f32
+                / SCALE;
+            assert!((chevron - runs[1].1 - 20.0).abs() <= 2.0, "the chevron is {} after the last glyph: runs {runs:?}", chevron - runs[1].1);
+        });
+    }
+
+    /// A verb on a row with no page of its own, followed by `chevron_space`,
+    /// ends where a verb on a linked row does: the two lists read as one column.
+    #[test]
+    fn a_verb_on_a_row_without_a_page_ends_where_a_verb_on_a_row_with_one_does() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let linked: Element<'static, ()> = LinkRow::new("Label", (), scale).trailing(red_box(60.0, 30.0)).into();
+            let unlinked: Element<'static, ()> =
+                SettingRow::new("Label", scale).control(row![red_box(60.0, 30.0), chevron_space::<()>(scale)]).into();
+            let (a, b) = (red_runs(&ink(linked, 600, 70)), red_runs(&ink(unlinked, 600, 70)));
+            assert!((a[0].1 - b[0].1).abs() <= 1.0, "linked ends at {}, unlinked at {}", a[0].1, b[0].1);
+        });
+    }
+
+    fn pressed_at(element: Element<'static, u8>, at: iced::Point) -> Vec<u8> {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(600.0, 70.0), element);
+        use iced::mouse::{Button, Event as M};
+        sim.point_at(at);
+        let _ = sim.simulate([
+            iced::Event::Mouse(M::CursorMoved { position: at }),
+            iced::Event::Mouse(M::ButtonPressed(Button::Left)),
+            iced::Event::Mouse(M::ButtonReleased(Button::Left)),
+        ]);
+        sim.into_messages().collect()
+    }
+
+    #[test]
+    fn show_more_says_how_many_are_hidden_and_presses_along_its_whole_width() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let mut sim = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(600.0, 70.0),
+                show_more_row(9, 4u8, scale),
+            );
+            assert!(sim.find("Show 9 more").is_ok(), "it does not say how many are hidden");
+            let _ = sim.click("Show 9 more");
+            assert_eq!(sim.into_messages().collect::<Vec<u8>>(), vec![4]);
+            for x in [10.0, 300.0, 590.0] {
+                assert_eq!(pressed_at(show_more_row(9, 4u8, scale), iced::Point::new(x, 32.0)), vec![4], "a press at {x}");
+            }
+        });
+    }
+
+    /// One row, the 64 floor, and nothing at its right: no control, no chevron.
+    #[test]
+    fn a_show_more_row_is_one_row_tall_and_has_no_control() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let mut row: Element<'static, ()> = show_more_row(3, (), scale);
+            assert!((measure(&mut row, 600.0).height - 64.0).abs() < 0.01);
+            let drawn = ink_box(&ink(show_more_row(3, (), scale), 600, 70)).expect("the rig drew nothing");
+            assert!(drawn.x + drawn.width < 250.0, "ink reaches {}: a control or a chevron", drawn.x + drawn.width);
+        });
     }
 }

@@ -894,6 +894,8 @@ pub enum Mark {
     /// A rounded rectangle with a line a third in: the sidebar's show/hide
     /// control in Comfortable, an outline where Compact's is a filled panel.
     Panel,
+    /// A padlock: a shackle over a body. A secured network's row.
+    Lock,
 }
 
 /// A drawn [`Mark`], `side` square, stroked in `color`.
@@ -987,6 +989,17 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for MarkGlyph {
                 b.move_to(at(12.0, 18.6));
                 b.line_to(at(12.01, 18.6));
             }
+            Mark::Lock => {
+                b.rounded_rectangle(at(5.0, 10.5), iced::Size::new(14.0 * unit, 10.0 * unit), (2.5 * unit).into());
+                // The shackle: up from the body's top, over a half circle of 4.
+                b.move_to(at(8.0, 10.5));
+                b.line_to(at(8.0, 7.5));
+                arc_through(b, (12.0, 7.5), 4.0, 180.0, 360.0, unit);
+                b.line_to(at(16.0, 10.5));
+                // The keyhole: a stroke too short to have a length, a dot.
+                b.move_to(at(12.0, 15.0));
+                b.line_to(at(12.01, 15.0));
+            }
             Mark::Panel => {
                 b.rounded_rectangle(at(3.5, 5.0), iced::Size::new(17.0 * unit, 14.0 * unit), (2.0 * unit).into());
                 b.move_to(at(9.5, 5.0));
@@ -1037,7 +1050,7 @@ mod tests {
     #[test]
     fn every_new_mark_draws_and_uses_only_its_colour() {
         use crate::widgets::testing::ink;
-        for kind in [Mark::Check, Mark::Home, Mark::Person, Mark::Moon, Mark::Search, Mark::Power, Mark::Desktop, Mark::Wifi, Mark::Panel] {
+        for kind in [Mark::Check, Mark::Home, Mark::Person, Mark::Moon, Mark::Search, Mark::Power, Mark::Desktop, Mark::Wifi, Mark::Panel, Mark::Lock] {
             // Pure red on black: anything with green or blue in it is
             // another colour. (The rig's pixels are BGRA.)
             let pixels = ink(mark::<()>(kind, 24.0, iced::Color::from_rgb(1.0, 0.0, 0.0)), 24, 24);
