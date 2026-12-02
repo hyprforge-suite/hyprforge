@@ -47,6 +47,23 @@ pub trait BluetoothBackend: Send + Sync {
 
     /// Removes the pairing entirely.
     async fn forget(&self, address: &Address) -> Result<(), BluetoothError>;
+
+    /// The device's battery, in percent, if it reports one
+    /// (`org.bluez.Battery1`).
+    ///
+    /// `Ok(None)` means the device reports none — most do not, and that is
+    /// not zero. A failed read is an error, never `None`.
+    ///
+    /// The default refuses rather than answering `None`: it exists so adding
+    /// this method did not break implementors outside this crate, and a
+    /// wrapper that forgot to forward it must be heard instead of showing
+    /// every device as having no battery.
+    async fn battery(&self, address: &Address) -> Result<Option<u8>, BluetoothError> {
+        let _ = address;
+        Err(BluetoothError::Refused(
+            "This Bluetooth backend can't read battery levels.".to_string(),
+        ))
+    }
 }
 
 /// Orders the device list the way the screen shows it.
@@ -82,6 +99,7 @@ pub fn for_display(mut devices: Vec<Device>) -> Vec<Device> {
 pub mod mock {
     use super::*;
     use crate::types::AdapterState;
+    use std::collections::HashMap;
     use std::sync::Mutex;
 
     /// A BlueZ that does what the test says.
@@ -99,6 +117,9 @@ pub mod mock {
         pub paired: Mutex<Vec<Address>>,
         pub cancelled: Mutex<Vec<Address>>,
         pub trusted: Mutex<Vec<(Address, bool)>>,
+        /// The battery each device reports, in percent. A device with no
+        /// entry reports none.
+        pub batteries: Mutex<HashMap<Address, u8>>,
     }
 
     impl MockBackend {
@@ -222,6 +243,11 @@ pub mod mock {
             Ok(())
         }
 
+        async fn battery(&self, address: &Address) -> Result<Option<u8>, BluetoothError> {
+            self.guard()?;
+            Ok(self.batteries.lock().unwrap().get(address).copied())
+        }
+
         async fn forget(&self, address: &Address) -> Result<(), BluetoothError> {
             self.guard_action()?;
             self.forgotten.lock().unwrap().push(address.clone());
@@ -278,6 +304,50 @@ mod tests {
         let with_strong = for_display(vec![strong, other]);
         let names = |v: Vec<Device>| v.iter().map(|d| d.alias.clone()).collect::<Vec<_>>();
         assert_eq!(names(with_weak), names(with_strong));
+    }
+
+    #[tokio::test]
+    async fn the_mock_reports_the_battery_it_was_given() {
+        let backend = MockBackend::with_devices(vec![
+            device("Headset", "00:00:00:00:00:01", true, true),
+            device("Keyboard", "00:00:00:00:00:02", true, false),
+        ]);
+        backend.batteries.lock().unwrap().insert(Address::new("00:00:00:00:00:01"), 80);
+        assert_eq!(backend.battery(&Address::new("00:00:00:00:00:01")).await.unwrap(), Some(80));
+        assert_eq!(
+            backend.battery(&Address::new("00:00:00:00:00:02")).await.unwrap(),
+            None,
+            "a device that reports nothing has no battery, not 0%"
+        );
+        *backend.unavailable.lock().unwrap() = true;
+        assert!(matches!(
+            backend.battery(&Address::new("00:00:00:00:00:01")).await,
+            Err(BluetoothError::Unavailable)
+        ));
+    }
+
+    /// A backend written before `battery` existed, or a wrapper that forgot
+    /// to forward it, must be heard from — not read as "no battery".
+    #[tokio::test]
+    async fn a_backend_that_does_not_implement_battery_says_so_rather_than_reporting_none() {
+        struct Old;
+        #[async_trait::async_trait]
+        impl BluetoothBackend for Old {
+            async fn status(&self) -> Result<Status, BluetoothError> { unimplemented!() }
+            async fn devices(&self) -> Result<Vec<Device>, BluetoothError> { unimplemented!() }
+            async fn set_discovery(&self, _: bool) -> Result<(), BluetoothError> { unimplemented!() }
+            async fn set_powered(&self, _: bool) -> Result<(), BluetoothError> { unimplemented!() }
+            async fn pair(&self, _: &Address) -> Result<(), BluetoothError> { unimplemented!() }
+            async fn cancel_pairing(&self, _: &Address) -> Result<(), BluetoothError> { unimplemented!() }
+            async fn connect(&self, _: &Address) -> Result<(), BluetoothError> { unimplemented!() }
+            async fn disconnect(&self, _: &Address) -> Result<(), BluetoothError> { unimplemented!() }
+            async fn set_trusted(&self, _: &Address, _: bool) -> Result<(), BluetoothError> { unimplemented!() }
+            async fn forget(&self, _: &Address) -> Result<(), BluetoothError> { unimplemented!() }
+        }
+        assert!(matches!(
+            Old.battery(&Address::new("00:00:00:00:00:01")).await,
+            Err(BluetoothError::Refused(_))
+        ));
     }
 
     #[tokio::test]

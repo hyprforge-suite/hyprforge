@@ -230,6 +230,9 @@ trait SettingsDbus {
 trait SettingsConnectionDbus {
     fn get_settings(&self) -> zbus::Result<HashMap<String, HashMap<String, OwnedValue>>>;
     fn delete(&self) -> zbus::Result<()>;
+    /// Replaces the *whole* connection with `settings` and saves it to
+    /// disk. See [`with_autoconnect`] for what that asks of the caller.
+    fn update(&self, settings: HashMap<String, HashMap<String, OwnedValue>>) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(
@@ -363,6 +366,51 @@ pub(crate) fn decode_ipv6_nameservers(raw: Vec<Vec<u8>>) -> Vec<IpAddr> {
         .filter_map(|bytes| <[u8; 16]>::try_from(bytes).ok())
         .map(|b| IpAddr::V6(Ipv6Addr::from(b)))
         .collect()
+}
+
+/// The settings of a saved connection with `connection.autoconnect` set to
+/// `on`, ready to be handed to `Settings.Connection.Update`.
+///
+/// `Update` *replaces the whole connection* ("replacing all previous
+/// settings and properties", `org.freedesktop.NetworkManager.Settings.Connection`),
+/// so changing one key is read-modify-write: `GetSettings`, this function,
+/// `Update`. Everything else is kept exactly as read, with two removals:
+///
+/// - `ipv4`/`ipv6` `addresses` and `routes` are dropped. `GetSettings`
+///   returns these deprecated forms beside their replacements
+///   (`address-data`, `route-data`), and `nm-settings-dbus(5)` says of
+///   each: "Deprecated in favor of the 'address-data' and 'gateway'
+///   properties ... Note that if you send this property the daemon will
+///   ignore 'address-data' and 'gateway'" (and likewise "…ignore
+///   'route-data'" for `routes`). Sending both back would make the stale
+///   deprecated copy win over the current one.
+/// - Nothing is added. `GetSettings` returns no secrets ("secrets are not
+///   returned"; `GetSecrets` is never called here), so the map carries no
+///   `psk`. What is known: NetworkManager's update path keeps existing
+///   secrets when the new settings carry none (the same path
+///   `nmcli connection modify … connection.autoconnect no` takes), and this
+///   function sends none and never calls `GetSecrets`. What is **not**
+///   known: that this holds here, against a real profile with a saved
+///   password. It has not been confirmed, and the Settings switch that uses
+///   this stays gated on that check.
+///
+/// Public only so the live test in `tests/` can reach it.
+#[doc(hidden)]
+pub fn with_autoconnect(
+    mut settings: HashMap<String, HashMap<String, OwnedValue>>,
+    on: bool,
+) -> HashMap<String, HashMap<String, OwnedValue>> {
+    for section in ["ipv4", "ipv6"] {
+        if let Some(keys) = settings.get_mut(section) {
+            keys.remove("addresses");
+            keys.remove("routes");
+        }
+    }
+    settings
+        .entry("connection".to_string())
+        .or_default()
+        .insert("autoconnect".to_string(), OwnedValue::from(on));
+    settings
 }
 
 /// NetworkManager, as this crate uses it.
@@ -901,6 +949,27 @@ impl NetworkBackend for NetworkManagerBackend {
         bounded(TIMEOUT, conn.delete()).await
     }
 
+    /// Plain `Update` has no version check: a change another tool makes
+    /// between the read and the write (milliseconds) is silently reverted.
+    /// `Update2` with a version id would refuse instead — a follow-up, not
+    /// done here.
+    async fn set_autoconnect(&self, id: &str, on: bool) -> Result<(), NetworkError> {
+        let conn = bounded(
+            TIMEOUT,
+            SettingsConnectionDbusProxy::builder(&self.connection)
+                .path(id.to_string())
+                .map_err(classify)?
+                .build(),
+        )
+        .await?;
+        // Read, change one key, write back: `Update` replaces the whole
+        // connection. No secret is read or sent; see [`with_autoconnect`]
+        // for the unconfirmed question of what that does to a saved
+        // password.
+        let current = bounded(TIMEOUT, conn.get_settings()).await?;
+        bounded(TIMEOUT, conn.update(with_autoconnect(current, on))).await
+    }
+
     async fn set_radio(&self, on: bool) -> Result<(), NetworkError> {
         let root = self.root().await?;
         bounded(TIMEOUT, root.set_wireless_enabled(on)).await
@@ -1101,5 +1170,179 @@ mod tests {
     fn joining_is_given_longer_than_a_property_read_but_is_still_bounded() {
         assert!(ACTIVATION_TIMEOUT > TIMEOUT);
         assert!(ACTIVATION_TIMEOUT <= Duration::from_secs(60));
+    }
+
+    // --- `with_autoconnect`: read, change one key, write back -----------
+
+    type Settings = HashMap<String, HashMap<String, OwnedValue>>;
+
+    /// An empty array whose D-Bus type is `signature` (`aau`, `aa{sv}`…),
+    /// as `GetSettings` answers the lists a connection leaves unset.
+    fn empty(signature: &str) -> OwnedValue {
+        let element = zbus::zvariant::Signature::try_from(&signature[1..]).unwrap();
+        OwnedValue::try_from(Value::Array(zbus::zvariant::Array::new(&element))).unwrap()
+    }
+
+    fn val<'a>(v: impl Into<Value<'a>>) -> OwnedValue {
+        OwnedValue::try_from(v.into()).unwrap()
+    }
+
+    /// `tests/fixtures/get-settings-wifi.txt` as a map: the same sections,
+    /// keys and types NetworkManager answered, with the rewritten values.
+    fn captured_wifi() -> Settings {
+        let section = |pairs: Vec<(&str, OwnedValue)>| -> HashMap<String, OwnedValue> {
+            pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+        };
+        let mut all = Settings::new();
+        all.insert("connection".into(), section(vec![
+            ("autoconnect", val(true)),
+            ("id", val("Home-5G")),
+            ("interface-name", val("wlan-test0")),
+            ("permissions", empty("as")),
+            ("timestamp", val(1_700_000_000u64)),
+            ("type", val("802-11-wireless")),
+            ("uuid", val("00000000-0000-4000-8000-000000000001")),
+        ]));
+        all.insert("802-11-wireless".into(), section(vec![
+            ("band", val("a")),
+            ("mac-address", val(vec![0xAAu8, 0xBB, 0xCC, 0, 0, 1])),
+            ("mode", val("infrastructure")),
+            ("security", val("802-11-wireless-security")),
+            ("seen-bssids", val(vec!["AA:BB:CC:00:00:02"])),
+            ("ssid", val(b"Home-5G".to_vec())),
+        ]));
+        all.insert("802-11-wireless-security".into(), section(vec![("key-mgmt", val("wpa-psk"))]));
+        all.insert("ipv4".into(), section(vec![
+            ("address-data", empty("aa{sv}")),
+            ("addresses", empty("aau")),
+            ("method", val("auto")),
+            ("route-data", empty("aa{sv}")),
+            ("routes", empty("aau")),
+        ]));
+        all.insert("ipv6".into(), section(vec![
+            ("addr-gen-mode", val(1i32)),
+            ("address-data", empty("aa{sv}")),
+            ("addresses", empty("a(ayuay)")),
+            ("method", val("auto")),
+            ("route-data", empty("aa{sv}")),
+            ("routes", empty("a(ayuayu)")),
+        ]));
+        all.insert("proxy".into(), HashMap::new());
+        all
+    }
+
+    /// Everything but the one key and the four deprecated lists, as text,
+    /// so "byte for byte" is a comparison that can fail.
+    fn rest(all: &Settings) -> Vec<String> {
+        let mut out = Vec::new();
+        for (section, keys) in all {
+            out.push(format!("[{section}]"));
+            for (key, value) in keys {
+                let deprecated = matches!(section.as_str(), "ipv4" | "ipv6")
+                    && matches!(key.as_str(), "addresses" | "routes");
+                if (section == "connection" && key == "autoconnect") || deprecated {
+                    continue;
+                }
+                out.push(format!("{section}.{key} = {:?}", **value));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    fn autoconnect_of(all: &Settings) -> Option<bool> {
+        bool::try_from(all.get("connection")?.get("autoconnect")?.clone()).ok()
+    }
+
+    #[test]
+    fn turning_autoconnect_off_changes_that_one_key_and_nothing_else() {
+        let before = captured_wifi();
+        assert_eq!(autoconnect_of(&before), Some(true), "the fixture starts on");
+
+        let sent = with_autoconnect(before.clone(), false);
+        assert_eq!(autoconnect_of(&sent), Some(false));
+        assert_eq!(rest(&sent), rest(&before), "every other section and key is kept as read");
+        assert_eq!(sent.len(), before.len(), "no section appears or goes");
+    }
+
+    /// A connection whose `autoconnect` key is absent (NetworkManager's
+    /// own default, which `GetSettings` leaves out) still gets the answer.
+    #[test]
+    fn a_connection_that_never_stored_autoconnect_gets_it_set_to_what_was_asked() {
+        let mut before = captured_wifi();
+        before.get_mut("connection").unwrap().remove("autoconnect");
+        assert_eq!(autoconnect_of(&with_autoconnect(before.clone(), true)), Some(true));
+        assert_eq!(autoconnect_of(&with_autoconnect(before, false)), Some(false));
+    }
+
+    /// NetworkManager ignores `address-data`/`route-data` when the
+    /// deprecated `addresses`/`routes` arrive beside them, so sending back
+    /// what `GetSettings` listed would let a stale copy win.
+    #[test]
+    fn the_deprecated_address_and_route_lists_are_not_sent_so_the_current_ones_apply() {
+        // Not empty, as the capture's were: the case that would bite.
+        let mut before = captured_wifi();
+        before.get_mut("ipv4").unwrap().insert("addresses".into(), val(vec![vec![1u32, 2, 3]]));
+        before.get_mut("ipv4").unwrap().insert("routes".into(), val(vec![vec![1u32, 2, 3, 4]]));
+
+        let sent = with_autoconnect(before, false);
+        for family in ["ipv4", "ipv6"] {
+            let keys = &sent[family];
+            assert!(!keys.contains_key("addresses"), "{family} addresses was sent");
+            assert!(!keys.contains_key("routes"), "{family} routes was sent");
+            assert!(keys.contains_key("address-data"), "{family} address-data must stay");
+            assert!(keys.contains_key("route-data"), "{family} route-data must stay");
+            assert!(keys.contains_key("method"));
+        }
+    }
+
+    #[test]
+    fn changing_autoconnect_adds_no_secret_to_what_is_sent() {
+        let before = captured_wifi();
+        let sent = with_autoconnect(before.clone(), false);
+        let keys = |all: &Settings| -> Vec<String> {
+            let mut k: Vec<_> = all
+                .iter()
+                .flat_map(|(s, kv)| kv.keys().map(move |k| format!("{s}.{k}")))
+                .collect();
+            k.sort();
+            k
+        };
+        for key in keys(&sent) {
+            assert!(
+                !key.ends_with(".psk") && !key.ends_with("-flags") && !key.contains("secret"),
+                "{key} must not be sent"
+            );
+        }
+        let added: Vec<_> = keys(&sent).into_iter().filter(|k| !keys(&before).contains(k)).collect();
+        assert!(added.is_empty(), "keys appeared that were not read: {added:?}");
+    }
+
+    /// The fixture is the capture's, not memory's: every section, key and
+    /// type the in-code map builds is a line NetworkManager actually gave.
+    #[test]
+    fn every_key_the_fixture_uses_is_in_the_capture_networkmanager_gave() {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/get-settings-wifi.txt"),
+        )
+        .expect("the capture is committed beside the tests");
+        let captured: Vec<(&str, &str, &str)> = text
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.is_empty())
+            .map(|l| {
+                let mut c = l.split('\t');
+                (c.next().unwrap(), c.next().unwrap_or(""), c.next().unwrap_or(""))
+            })
+            .collect();
+        for (section, keys) in captured_wifi() {
+            assert!(captured.iter().any(|(s, ..)| *s == section), "section {section} is not in the capture");
+            for (key, value) in keys {
+                let signature = value.value_signature().to_string();
+                assert!(
+                    captured.contains(&(section.as_str(), key.as_str(), signature.as_str())),
+                    "{section}.{key} ({signature}) is not in the capture"
+                );
+            }
+        }
     }
 }

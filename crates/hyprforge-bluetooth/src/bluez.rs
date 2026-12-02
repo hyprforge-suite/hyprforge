@@ -371,6 +371,28 @@ impl BluetoothBackend for BlueZBackend {
         bounded(TIMEOUT, device.set_trusted(trusted)).await
     }
 
+    async fn battery(&self, address: &Address) -> Result<Option<u8>, BluetoothError> {
+        // From the same `GetManagedObjects` answer `devices` reads, found
+        // by `Address` as `device_path` does — no per-device call, and a
+        // device that is gone is the same refusal it gives there.
+        let adapter_path = self.adapter_path().await?;
+        let objects = self.managed_objects().await?;
+        for (path, ifaces) in &objects {
+            if !is_under(path.as_str(), adapter_path.as_str()) {
+                continue;
+            }
+            let Some(dev) = ifaces.get("org.bluez.Device1") else {
+                continue;
+            };
+            if prop::<String>(dev, "Address").as_deref() == Some(address.as_str()) {
+                return battery_of(ifaces);
+            }
+        }
+        Err(BluetoothError::Refused(
+            "That device is no longer known to BlueZ.".to_string(),
+        ))
+    }
+
     async fn forget(&self, address: &Address) -> Result<(), BluetoothError> {
         // Forgetting is `Adapter1.RemoveDevice(o)`, not a method on
         // `Device1` — BlueZ models "stop remembering this device" as
@@ -379,6 +401,24 @@ impl BluetoothBackend for BlueZBackend {
         let adapter = self.adapter().await?;
         bounded(TIMEOUT, adapter.remove_device(&device_path.as_ref())).await
     }
+}
+
+/// The battery one device reports, from its object's interfaces:
+/// `org.bluez.Battery1` → `Percentage`, a byte.
+///
+/// `Ok(None)` is "this device has no `Battery1`" — most do not — and is not
+/// zero. A `Battery1` that is there but whose `Percentage` is missing or
+/// not a byte is an error, not `None`: a battery that could not be read is
+/// not a device with none.
+pub(crate) fn battery_of(
+    ifaces: &HashMap<String, HashMap<String, OwnedValue>>,
+) -> Result<Option<u8>, BluetoothError> {
+    let Some(battery) = ifaces.get("org.bluez.Battery1") else {
+        return Ok(None);
+    };
+    prop::<u8>(battery, "Percentage").map(Some).ok_or_else(|| {
+        BluetoothError::Refused("This device reports a battery this client can't read.".to_string())
+    })
 }
 
 /// The adapter to use out of several: `hci0` before `hci1` before
@@ -461,5 +501,47 @@ mod tests {
     fn a_device_with_no_address_is_not_readable() {
         let props: HashMap<String, OwnedValue> = HashMap::new();
         assert!(BlueZBackend::read_device(&props).is_none());
+    }
+
+    // NOTE: no machine this was written on had a device reporting
+    // `org.bluez.Battery1`, so there is no captured sample to build these
+    // from (the spec forbids writing the fixture from the documentation).
+    // They pin the decision; the live test asks the real service about the
+    // type once a device reports a battery.
+
+    fn ifaces(battery: Option<OwnedValue>) -> HashMap<String, HashMap<String, OwnedValue>> {
+        let mut all = HashMap::new();
+        all.insert("org.bluez.Device1".to_string(), HashMap::new());
+        if let Some(value) = battery {
+            all.insert(
+                "org.bluez.Battery1".to_string(),
+                HashMap::from([("Percentage".to_string(), value)]),
+            );
+        }
+        all
+    }
+
+    #[test]
+    fn battery_is_read_from_battery1_percentage_as_bluez_types_it() {
+        assert_eq!(battery_of(&ifaces(Some(OwnedValue::from(80u8)))).unwrap(), Some(80));
+        assert_eq!(battery_of(&ifaces(Some(OwnedValue::from(0u8)))).unwrap(), Some(0), "an empty battery is 0, and reported");
+    }
+
+    #[test]
+    fn a_device_without_battery1_has_no_battery_rather_than_zero() {
+        assert_eq!(battery_of(&ifaces(None)).unwrap(), None);
+    }
+
+    #[test]
+    fn a_battery1_whose_percentage_is_not_a_byte_is_an_error_not_no_battery() {
+        let wrong_type = battery_of(&ifaces(Some(OwnedValue::from(80u32))));
+        assert!(matches!(wrong_type, Err(BluetoothError::Refused(_))), "{wrong_type:?}");
+    }
+
+    #[test]
+    fn a_battery1_with_no_percentage_is_an_error_not_no_battery() {
+        let mut all = ifaces(None);
+        all.insert("org.bluez.Battery1".to_string(), HashMap::new());
+        assert!(matches!(battery_of(&all), Err(BluetoothError::Refused(_))));
     }
 }

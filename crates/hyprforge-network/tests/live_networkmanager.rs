@@ -212,3 +212,112 @@ async fn every_wired_property_this_crate_reads_exists_and_has_the_type_it_expect
         Err(e) => panic!("NetworkManager answered, but not in the shape this crate expects: {e}"),
     }
 }
+
+/// `GetSettings` on every saved Wi-Fi connection here, through the same
+/// `with_autoconnect` a real `set_autoconnect` sends — in memory only.
+/// **No `Update` is ever called**: the point is that the write this crate
+/// would make differs from what NetworkManager holds in exactly the places
+/// it should, on the connections NetworkManager really has, and nothing is
+/// changed to find out.
+///
+/// Prints a count only, never a name: the live tier's output is kept in
+/// nextest's JUnit report.
+#[tokio::test]
+#[ignore = "live (NetworkManager): changes nothing"]
+async fn every_saved_wifi_connection_here_round_trips_through_with_autoconnect_without_writing() {
+    use hyprforge_network::nm::with_autoconnect;
+    use std::collections::HashMap;
+    use std::time::Duration;
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+    type Settings = HashMap<String, HashMap<String, OwnedValue>>;
+    const LIMIT: Duration = Duration::from_secs(5);
+
+    let connection = match tokio::time::timeout(LIMIT, zbus::Connection::system()).await {
+        Ok(Ok(c)) => c,
+        _ => {
+            eprintln!("{SKIP_MARKER} no system bus to reach NetworkManager on");
+            return;
+        }
+    };
+    let ask = |path: String, interface: &'static str, method: &'static str| {
+        let connection = connection.clone();
+        async move {
+            tokio::time::timeout(
+                LIMIT,
+                connection.call_method(
+                    Some("org.freedesktop.NetworkManager"),
+                    path,
+                    Some(interface),
+                    method,
+                    &(),
+                ),
+            )
+            .await
+        }
+    };
+
+    let listed = match ask(
+        "/org/freedesktop/NetworkManager/Settings".to_string(),
+        "org.freedesktop.NetworkManager.Settings",
+        "ListConnections",
+    )
+    .await
+    {
+        Ok(Ok(reply)) => reply.body().deserialize::<Vec<OwnedObjectPath>>().expect("ListConnections is `ao`"),
+        _ => {
+            eprintln!("{SKIP_MARKER} NetworkManager is not answering");
+            return;
+        }
+    };
+
+    let mut checked = 0;
+    for path in listed {
+        let Ok(Ok(reply)) = ask(
+            path.as_str().to_string(),
+            "org.freedesktop.NetworkManager.Settings.Connection",
+            "GetSettings",
+        )
+        .await
+        else {
+            continue; // Not readable by this user: not ours to check.
+        };
+        let read: Settings = reply.body().deserialize().expect("GetSettings is `a{sa{sv}}`");
+        if !read.contains_key("802-11-wireless") {
+            continue;
+        }
+        for on in [true, false] {
+            let sent = with_autoconnect(read.clone(), on);
+            assert_eq!(
+                bool::try_from(sent["connection"]["autoconnect"].clone()).ok(),
+                Some(on)
+            );
+            for (section, keys) in &read {
+                for (key, value) in keys {
+                    let removed = matches!(section.as_str(), "ipv4" | "ipv6")
+                        && matches!(key.as_str(), "addresses" | "routes");
+                    let changed = section == "connection" && key == "autoconnect";
+                    if removed {
+                        assert!(!sent[section].contains_key(key), "{section}.{key} was sent");
+                    } else if !changed {
+                        assert_eq!(
+                            format!("{:?}", **value),
+                            format!("{:?}", *sent[section][key]),
+                            "{section}.{key} changed"
+                        );
+                    }
+                }
+            }
+            assert!(
+                sent.values().flat_map(|k| k.keys()).all(|k| !k.starts_with("psk")),
+                "a secret appeared in what would be sent"
+            );
+        }
+        checked += 1;
+    }
+    if checked == 0 {
+        eprintln!("{SKIP_MARKER} no saved Wi-Fi connection");
+        return;
+    }
+    println!("{checked} saved Wi-Fi connections round-tripped in memory");
+}

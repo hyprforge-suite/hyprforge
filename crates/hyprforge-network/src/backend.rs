@@ -185,6 +185,21 @@ pub trait NetworkBackend: Send + Sync {
     async fn forget(&self, id: &str) -> Result<(), NetworkError>;
 
     async fn set_radio(&self, on: bool) -> Result<(), NetworkError>;
+
+    /// Whether a saved network connects on its own. `id` is
+    /// [`SavedNetwork::id`]. Changes nothing but that one setting.
+    ///
+    /// The default refuses rather than pretending, as
+    /// [`NetworkBackend::wifi_details`] does: it exists so adding this
+    /// method did not break implementors outside this crate, and a wrapper
+    /// that forgot to forward it must be heard instead of seeming to have
+    /// saved a choice it never made.
+    async fn set_autoconnect(&self, id: &str, on: bool) -> Result<(), NetworkError> {
+        let _ = (id, on);
+        Err(NetworkError::Refused(
+            "This network backend can't change whether a network connects on its own.".to_string(),
+        ))
+    }
 }
 
 /// The refusal for a wired interface that is not there — unplugged USB
@@ -253,6 +268,8 @@ pub mod mock {
         pub no_wifi: Mutex<bool>,
         /// What `wifi_details` reports while the mock is connected.
         pub details: Mutex<Option<ConnectionDetails>>,
+        /// What `set_autoconnect` was asked, in order: `(id, on)`.
+        pub autoconnect_calls: Mutex<Vec<(String, bool)>>,
     }
 
     impl MockBackend {
@@ -417,6 +434,19 @@ pub mod mock {
             self.guard()?;
             self.forgotten.lock().unwrap().push(id.to_string());
             self.saved.lock().unwrap().retain(|s| s.id != id);
+            Ok(())
+        }
+
+        async fn set_autoconnect(&self, id: &str, on: bool) -> Result<(), NetworkError> {
+            self.guard()?;
+            self.autoconnect_calls.lock().unwrap().push((id.to_string(), on));
+            let mut saved = self.saved.lock().unwrap();
+            let Some(network) = saved.iter_mut().find(|s| s.id == id) else {
+                return Err(NetworkError::Refused(
+                    "That network is no longer saved.".to_string(),
+                ));
+            };
+            network.autoconnect = on;
             Ok(())
         }
 
@@ -610,6 +640,52 @@ mod tests {
             async fn set_radio(&self, _: bool) -> Result<(), NetworkError> { unimplemented!() }
         }
         assert!(matches!(Old.wifi_details().await, Err(NetworkError::Refused(_))));
+    }
+
+    /// Same reason as the `wifi_details` test above: a wrapper that did
+    /// not forward `set_autoconnect` must not look as though it saved.
+    #[tokio::test]
+    async fn a_backend_that_does_not_implement_autoconnect_says_so_rather_than_pretending() {
+        struct Old;
+        #[async_trait::async_trait]
+        impl NetworkBackend for Old {
+            async fn status(&self) -> Result<Status, NetworkError> { unimplemented!() }
+            async fn wired(&self) -> Result<Vec<WiredStatus>, NetworkError> { unimplemented!() }
+            async fn wired_connect(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn wired_disconnect(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn access_points(&self) -> Result<Vec<AccessPoint>, NetworkError> { unimplemented!() }
+            async fn request_scan(&self) -> Result<(), NetworkError> { unimplemented!() }
+            async fn saved_networks(&self) -> Result<Vec<SavedNetwork>, NetworkError> { unimplemented!() }
+            async fn connect(&self, _: &AccessPoint, _: Option<&Psk>) -> Result<(), NetworkError> { unimplemented!() }
+            async fn connect_saved(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn disconnect(&self) -> Result<(), NetworkError> { unimplemented!() }
+            async fn forget(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn set_radio(&self, _: bool) -> Result<(), NetworkError> { unimplemented!() }
+        }
+        assert!(matches!(Old.set_autoconnect("x", false).await, Err(NetworkError::Refused(_))));
+    }
+
+    #[tokio::test]
+    async fn the_mock_records_autoconnect_and_the_saved_list_reads_it_back() {
+        let backend = MockBackend::new();
+        backend.connect(&ap("home", "aa", 80), Some(&Psk::new("correcthorse"))).await.unwrap();
+        let id = backend.saved_networks().await.unwrap()[0].id.clone();
+        assert!(backend.saved_networks().await.unwrap()[0].autoconnect);
+
+        backend.set_autoconnect(&id, false).await.unwrap();
+        assert!(!backend.saved_networks().await.unwrap()[0].autoconnect);
+        backend.set_autoconnect(&id, true).await.unwrap();
+        assert!(backend.saved_networks().await.unwrap()[0].autoconnect);
+        assert_eq!(
+            *backend.autoconnect_calls.lock().unwrap(),
+            [(id.clone(), false), (id, true)]
+        );
+
+        // A network that is gone is refused, not silently "changed".
+        assert!(matches!(
+            backend.set_autoconnect("/nope", true).await,
+            Err(NetworkError::Refused(_))
+        ));
     }
 
     #[tokio::test]

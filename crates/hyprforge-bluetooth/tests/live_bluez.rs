@@ -173,3 +173,47 @@ async fn bluez_accepts_the_pairing_agent_this_crate_registers() {
         "the agent registered but could not be unregistered: {unregistered:?}"
     );
 }
+
+/// `org.bluez.Battery1.Percentage` is a byte in 0..=100, read for each
+/// paired device through the backend's own `battery`. Most devices report
+/// none, so this skips on a machine where none does — it cannot ask the
+/// service anything then.
+///
+/// Counts only: no name or address leaves this test, because the live
+/// tier's output is kept in nextest's JUnit report.
+#[tokio::test]
+#[ignore = "live (BlueZ): changes nothing"]
+async fn bluez_answers_a_battery_for_each_paired_device_that_reports_one() {
+    let Some(backend) = backend().await else { return };
+    let devices = match backend.devices().await {
+        Ok(devices) => devices,
+        Err(BluetoothError::Unavailable) => {
+            eprintln!("{SKIP_MARKER} bluetoothd is not running");
+            return;
+        }
+        Err(BluetoothError::NoAdapter) => {
+            eprintln!("{SKIP_MARKER} this machine has no Bluetooth adapter BlueZ can see");
+            return;
+        }
+        Err(e) => panic!("reading devices failed: {e}"),
+    };
+    let (mut paired, mut reporting) = (0, 0);
+    for device in devices.iter().filter(|d| d.paired) {
+        paired += 1;
+        match backend.battery(&device.address).await {
+            Ok(Some(percent)) => {
+                assert!(percent <= 100, "Percentage is a percentage; got {percent}");
+                reporting += 1;
+            }
+            Ok(None) => {}
+            // A device that left between the two calls is not a verdict.
+            Err(BluetoothError::Refused(_)) => {}
+            Err(e) => panic!("reading a battery failed: {e}"),
+        }
+    }
+    if reporting == 0 {
+        eprintln!("{SKIP_MARKER} no paired device reports a battery");
+        return;
+    }
+    println!("{reporting} of {paired} paired devices report a battery");
+}

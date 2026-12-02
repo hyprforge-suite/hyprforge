@@ -1,0 +1,42 @@
+# A saved Wi-Fi connection as NetworkManager answers GetSettings, rewritten.
+#
+# Captured 2026-12-02, read-only, with:
+#   busctl --system call org.freedesktop.NetworkManager \
+#     <a Wi-Fi connection under /org/freedesktop/NetworkManager/Settings/> \
+#     org.freedesktop.NetworkManager.Settings.Connection GetSettings
+# (the shape was checked against four Wi-Fi connections on one machine; the
+# sections and keys below are the ones they carried, the richest one kept).
+#
+# Rewritten: the connection name and SSID became Home-5G; the UUID, the
+# interface name, the hardware address and the seen BSSID became invented
+# values (AA:BB:CC:00:00:0N), the timestamp a round number. Types and key
+# names are exactly as captured. GetSettings returns no secrets, so there
+# is no psk and no *-flags key here either.
+#
+# Columns, tab-separated: section, key, D-Bus signature, value.
+connection	autoconnect	b	true
+connection	id	s	Home-5G
+connection	interface-name	s	wlan-test0
+connection	permissions	as	[]
+connection	timestamp	t	1700000000
+connection	type	s	802-11-wireless
+connection	uuid	s	00000000-0000-4000-8000-000000000001
+802-11-wireless	band	s	a
+802-11-wireless	mac-address	ay	AA:BB:CC:00:00:01
+802-11-wireless	mode	s	infrastructure
+802-11-wireless	security	s	802-11-wireless-security
+802-11-wireless	seen-bssids	as	[AA:BB:CC:00:00:02]
+802-11-wireless	ssid	ay	Home-5G
+802-11-wireless-security	key-mgmt	s	wpa-psk
+ipv4	address-data	aa{sv}	[]
+ipv4	addresses	aau	[]
+ipv4	method	s	auto
+ipv4	route-data	aa{sv}	[]
+ipv4	routes	aau	[]
+ipv6	addr-gen-mode	i	1
+ipv6	address-data	aa{sv}	[]
+ipv6	addresses	a(ayuay)	[]
+ipv6	method	s	auto
+ipv6	route-data	aa{sv}	[]
+ipv6	routes	a(ayuayu)	[]
+proxy		a{sv}	{}
