@@ -23,8 +23,18 @@ async-trait.workspace = true
 # The bounded wait for `kill` when keep awake is turned off — see
 # `keep_awake`. A leaf with no dependencies of its own.
 hyprforge-process.workspace = true
+# Only for the `config` feature (power.toml): the lock screen and greeter
+# link this library and must not gain a TOML editor at run time.
+hyprforge-paths = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
+toml_edit = { workspace = true, optional = true }
+futures-util.workspace = true
 
 [dev-dependencies]
+tempfile = "3"
+# Switches `config` on for this crate's own tests: a feature nothing
+# default enables would otherwise never be compiled by `hf test unit`.
+hyprforge-power = { path = ".", features = ["config"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 
 [features]
@@ -32,6 +42,10 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"
 # `#[cfg(test)]`, so another crate's own tests (the tray's "keep awake" item, wired up separately)
 # can drive an `InhibitBackend` without a real D-Bus connection.
 mock = []
+
+# `power.toml`: the `config` module. Off by default; Settings and the power
+# service turn it on, so nothing else pays for `toml_edit`.
+config = ["dep:hyprforge-paths", "dep:toml", "dep:toml_edit"]
 
 # docs.rs builds with every feature on, so the mock backend (and, for
 # core, the D-Bus proxy) is documented rather than hidden behind a flag

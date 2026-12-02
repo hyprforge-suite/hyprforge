@@ -99,6 +99,34 @@ pub fn data_home() -> PathBuf {
     home().join(".local").join("share")
 }
 
+/// `$XDG_STATE_HOME`, falling back to `~/.local/state` — the XDG base
+/// directory for state that should outlive a run but is not worth backing
+/// up or carrying to another machine: history, logs, records. Mirrors
+/// [`data_home`] exactly; per the XDG spec a relative value is invalid and
+/// must be treated as unset.
+pub fn state_home() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_STATE_HOME") {
+        let dir = PathBuf::from(dir);
+        if dir.is_absolute() {
+            return dir;
+        }
+    }
+    home().join(".local").join("state")
+}
+
+/// The power service's settings, written only by Settings and read by
+/// `hyprforge-powerd`, which watches it for changes.
+pub fn power_toml_path() -> PathBuf {
+    hyprforge_config_dir().join("power.toml")
+}
+
+/// The sleep record: one JSON line when the machine went to sleep and one
+/// when it came back. History, so it lives in the state directory and not
+/// beside the settings a person might restore from a backup.
+pub fn sleep_record_path() -> PathBuf {
+    state_home().join("hyprforge").join("sleep.jsonl")
+}
+
 /// The lock screen's theme, written by Settings and read by
 /// `hyprforge-lock`. The greeter cannot use this one — it runs as its own
 /// user and a home directory is `drwx------` — so it reads an exported
@@ -495,6 +523,66 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Sets `XDG_STATE_HOME` for one test under the same lock the other
+    /// environment tests take, and restores it afterwards.
+    struct StateGuard {
+        _env: EnvGuard,
+        state: Option<std::ffi::OsString>,
+    }
+
+    impl StateGuard {
+        fn set(state: Option<&str>, home: &str) -> Self {
+            let env = EnvGuard::set(None, Some(home));
+            let guard = StateGuard { _env: env, state: std::env::var_os("XDG_STATE_HOME") };
+            // SAFETY: `_env` holds ENV_LOCK for as long as this guard lives.
+            unsafe {
+                match state {
+                    Some(v) => std::env::set_var("XDG_STATE_HOME", v),
+                    None => std::env::remove_var("XDG_STATE_HOME"),
+                }
+            }
+            guard
+        }
+    }
+
+    impl Drop for StateGuard {
+        fn drop(&mut self) {
+            // SAFETY: `_env` is a field, so the lock is still held here.
+            unsafe {
+                match &self.state {
+                    Some(v) => std::env::set_var("XDG_STATE_HOME", v),
+                    None => std::env::remove_var("XDG_STATE_HOME"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_absolute_xdg_state_home_is_used_as_is() {
+        let _g = StateGuard::set(Some("/custom/state"), "/home/someone");
+        assert_eq!(state_home(), PathBuf::from("/custom/state"));
+        assert_eq!(sleep_record_path(), PathBuf::from("/custom/state/hyprforge/sleep.jsonl"));
+    }
+
+    #[test]
+    fn the_state_home_ignores_a_relative_xdg_state_home() {
+        let _g = StateGuard::set(Some("relative/state"), "/home/someone");
+        assert_eq!(state_home(), PathBuf::from("/home/someone/.local/state"));
+    }
+
+    #[test]
+    fn an_unset_xdg_state_home_falls_back_to_home_dot_local_state() {
+        let _g = StateGuard::set(None, "/home/someone");
+        assert_eq!(state_home(), PathBuf::from("/home/someone/.local/state"));
+    }
+
+    #[test]
+    fn power_toml_sits_beside_the_other_settings_files() {
+        let _g = EnvGuard::set(None, Some("/home/someone"));
+        assert_eq!(power_toml_path().parent(), tray_toml_path().parent());
+        assert_eq!(power_toml_path().file_name().unwrap(), "power.toml");
     }
 
     #[test]

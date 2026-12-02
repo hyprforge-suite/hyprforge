@@ -321,6 +321,20 @@ impl fmt::Display for PowerProfile {
     }
 }
 
+/// One entry of `power-profiles-daemon`'s `ActiveProfileHolds`: somebody
+/// asked for this profile to be forced until they let go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileHold {
+    pub profile: PowerProfile,
+    pub reason: String,
+    pub application_id: String,
+}
+
+/// What `HoldProfile` returns. Only the connection that took the hold can
+/// release it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HoldCookie(pub u32);
+
 /// What went wrong asking `power-profiles-daemon` about the active
 /// profile, in terms a screen can show without saying "check the logs"
 /// (vision pillar #3).

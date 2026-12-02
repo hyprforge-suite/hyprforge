@@ -112,6 +112,43 @@ async fn the_active_profile_is_one_of_the_offered_profiles() {
     }
 }
 
+/// Every hold the daemon lists names a profile it offers. **Read-only:**
+/// this reads `ActiveProfileHolds` and never calls `hold_profile` or
+/// `release_profile` — taking a hold changes how the machine performs for
+/// whoever is using it. An empty list is a pass, and is today's real
+/// answer.
+#[tokio::test]
+#[ignore = "live (power-profiles-daemon): changes nothing"]
+async fn every_hold_ppd_lists_names_an_offered_profile_and_this_test_holds_none() {
+    let Some(backend) = backend().await else {
+        return;
+    };
+    let profiles = match backend.profiles().await {
+        Ok(profiles) => profiles,
+        Err(ProfileError::Unavailable) => {
+            eprintln!("{SKIP_MARKER} power-profiles-daemon is not running");
+            return;
+        }
+        Err(e) => panic!("reading the offered profiles failed: {e}"),
+    };
+    match backend.holds().await {
+        Ok(holds) => {
+            for hold in &holds {
+                assert!(
+                    profiles.contains(&hold.profile),
+                    "a hold names {} which is not among the offered profiles {profiles:?}",
+                    hold.profile
+                );
+            }
+            println!("holds listed: {}", holds.len());
+        }
+        Err(ProfileError::Unavailable) => {
+            eprintln!("{SKIP_MARKER} power-profiles-daemon is not running")
+        }
+        Err(e) => panic!("reading the profile holds failed: {e}"),
+    }
+}
+
 /// `set_active_profile` is deliberately never named in this file except
 /// here, as a compile-time reminder of what was left unexercised: this
 /// pins that `PowerProfile::Performance` — the profile confirmed active

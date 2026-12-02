@@ -63,10 +63,13 @@
 //! is a normal machine, not an error.
 
 pub mod backend;
+#[cfg(feature = "config")]
+pub mod config;
 pub mod keep_awake;
 pub mod logind;
 pub mod machine;
 pub mod power_profiles;
+pub mod service;
 pub mod types;
 pub mod upower;
 
@@ -76,6 +79,7 @@ pub use logind::LogindBackend;
 pub use power_profiles::PowerProfilesDaemonBackend;
 pub use types::{
     BatteryError, BatteryInfo, BatteryState, InhibitError, InhibitorInfo, MachineAction,
-    MachineError, Permission, PowerProfile, ProfileError, What, WhatSet, LOW_BATTERY_PERCENT,
+    HoldCookie, MachineError, Permission, PowerProfile, ProfileError, ProfileHold, What, WhatSet,
+    LOW_BATTERY_PERCENT,
 };
 pub use upower::UPowerBackend;

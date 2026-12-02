@@ -18,8 +18,8 @@
 //! backend itself going away.
 
 use crate::types::{
-    BatteryError, BatteryInfo, InhibitError, InhibitorInfo, MachineAction, MachineError,
-    Permission, PowerProfile, ProfileError, WhatSet,
+    BatteryError, BatteryInfo, HoldCookie, InhibitError, InhibitorInfo, MachineAction,
+    MachineError, Permission, PowerProfile, ProfileError, ProfileHold, WhatSet,
 };
 
 #[async_trait::async_trait]
@@ -82,6 +82,40 @@ pub trait PowerProfilesBackend: Send + Sync {
     /// crate a live test must never make — see the doc comment on
     /// `tests/live_power_profiles.rs`.
     async fn set_active_profile(&self, profile: PowerProfile) -> Result<(), ProfileError>;
+
+    /// Who holds a profile now. Read-only.
+    ///
+    /// The three methods that follow have default bodies so a backend
+    /// written before holds existed (Settings has one) keeps compiling:
+    /// one that cannot hold says so, and never pretends there are none.
+    async fn holds(&self) -> Result<Vec<ProfileHold>, ProfileError> {
+        Err(ProfileError::Refused(
+            "this backend can't list profile holds".into(),
+        ))
+    }
+
+    /// Holds `profile` (Performance or PowerSaver only; the daemon refuses
+    /// Balanced) for as long as this backend's connection lives, or until
+    /// it is released or the person picks a mode by hand. A write; no test
+    /// may call it on the real daemon.
+    async fn hold_profile(
+        &self,
+        _profile: PowerProfile,
+        _reason: &str,
+        _application_id: &str,
+    ) -> Result<HoldCookie, ProfileError> {
+        Err(ProfileError::Refused(
+            "this backend can't hold a profile".into(),
+        ))
+    }
+
+    /// Lets go of a hold this backend took. A write, like
+    /// [`PowerProfilesBackend::hold_profile`].
+    async fn release_profile(&self, _cookie: HoldCookie) -> Result<(), ProfileError> {
+        Err(ProfileError::Refused(
+            "this backend can't hold a profile".into(),
+        ))
+    }
 }
 
 /// The boundary between this crate's logic and logind's power verbs:
@@ -315,6 +349,15 @@ pub mod mock {
         /// switch to — a test asserting the live tier never writes reads
         /// this on the real backend's mock stand-in, not the daemon.
         pub set_calls: Mutex<Vec<PowerProfile>>,
+        /// Every hold taken and not yet released, with its cookie. One
+        /// list, so a release finds exactly its own row even when two
+        /// applications hold the same profile for the same reason.
+        pub held: Mutex<Vec<(HoldCookie, ProfileHold)>>,
+        /// Cookies the daemon cancelled because the person chose a mode
+        /// by hand: what each holder would be told by `ProfileReleased`.
+        pub released: Mutex<Vec<HoldCookie>>,
+        /// The last cookie handed out; the next is one more.
+        pub next_cookie: Mutex<u32>,
     }
 
     impl PowerProfilesMockBackend {
@@ -332,6 +375,18 @@ pub mod mock {
             ];
             *backend.active.lock().unwrap() = Some(active);
             backend
+        }
+
+        /// Plays the person choosing a mode by hand. The daemon documents
+        /// that holds "will be automatically canceled if the user manually
+        /// switches to another profile" — every one of them, not just one.
+        /// The cancelled cookies are recorded in `released`.
+        pub fn release_by_user(&self) {
+            let mut held = self.held.lock().unwrap();
+            self.released
+                .lock()
+                .unwrap()
+                .extend(held.drain(..).map(|(cookie, _)| cookie));
         }
 
         fn guard(&self) -> Result<(), ProfileError> {
@@ -361,6 +416,55 @@ pub mod mock {
             self.guard()?;
             self.set_calls.lock().unwrap().push(profile);
             *self.active.lock().unwrap() = Some(profile);
+            self.release_by_user();
+            Ok(())
+        }
+
+        async fn holds(&self) -> Result<Vec<ProfileHold>, ProfileError> {
+            self.guard()?;
+            Ok(self.held.lock().unwrap().iter().map(|(_, hold)| hold.clone()).collect())
+        }
+
+        async fn hold_profile(
+            &self,
+            profile: PowerProfile,
+            reason: &str,
+            application_id: &str,
+        ) -> Result<HoldCookie, ProfileError> {
+            self.guard()?;
+            // The daemon's own rule, kept so a test cannot lean on a hold
+            // the real one would refuse.
+            if profile == PowerProfile::Balanced {
+                return Err(ProfileError::Refused(
+                    "only power-saver and performance can be held".to_string(),
+                ));
+            }
+            let cookie = {
+                let mut next = self.next_cookie.lock().unwrap();
+                *next += 1;
+                HoldCookie(*next)
+            };
+            self.held.lock().unwrap().push((
+                cookie,
+                ProfileHold {
+                    profile,
+                    reason: reason.to_string(),
+                    application_id: application_id.to_string(),
+                },
+            ));
+            Ok(cookie)
+        }
+
+        async fn release_profile(&self, cookie: HoldCookie) -> Result<(), ProfileError> {
+            self.guard()?;
+            let mut held = self.held.lock().unwrap();
+            let Some(at) = held.iter().position(|(c, _)| *c == cookie) else {
+                return Err(ProfileError::Refused(format!(
+                    "no hold with cookie {} to release",
+                    cookie.0
+                )));
+            };
+            held.remove(at);
             Ok(())
         }
     }
@@ -506,5 +610,120 @@ mod tests {
         backend.set_active_profile(PowerProfile::PowerSaver).await.unwrap();
         assert_eq!(backend.active_profile().await.unwrap(), PowerProfile::PowerSaver);
         assert_eq!(*backend.set_calls.lock().unwrap(), vec![PowerProfile::PowerSaver]);
+    }
+
+    /// A backend written before holds existed: only the three old methods.
+    /// This is what keeps Settings' own impl compiling.
+    struct OldBackend;
+
+    #[async_trait::async_trait]
+    impl PowerProfilesBackend for OldBackend {
+        async fn profiles(&self) -> Result<Vec<PowerProfile>, ProfileError> {
+            Ok(vec![])
+        }
+        async fn active_profile(&self) -> Result<PowerProfile, ProfileError> {
+            Ok(PowerProfile::Balanced)
+        }
+        async fn set_active_profile(&self, _: PowerProfile) -> Result<(), ProfileError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_backend_that_cannot_hold_says_so_instead_of_pretending() {
+        let backend = OldBackend;
+        assert!(matches!(
+            backend.holds().await,
+            Err(ProfileError::Refused(_))
+        ));
+        assert!(matches!(
+            backend
+                .hold_profile(PowerProfile::Performance, "r", "a")
+                .await,
+            Err(ProfileError::Refused(_))
+        ));
+        assert!(matches!(
+            backend.release_profile(HoldCookie(1)).await,
+            Err(ProfileError::Refused(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_mock_lists_what_was_held_and_forgets_it_on_release() {
+        let backend = PowerProfilesMockBackend::with_active(PowerProfile::Balanced);
+        assert!(backend.holds().await.unwrap().is_empty());
+        let cookie = backend
+            .hold_profile(
+                PowerProfile::Performance,
+                "A game is running",
+                "hyprforge-powerd",
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            backend.holds().await.unwrap(),
+            vec![ProfileHold {
+                profile: PowerProfile::Performance,
+                reason: "A game is running".into(),
+                application_id: "hyprforge-powerd".into(),
+            }]
+        );
+        backend.release_profile(cookie).await.unwrap();
+        assert!(backend.holds().await.unwrap().is_empty());
+        assert!(
+            backend.release_profile(cookie).await.is_err(),
+            "a cookie can be released once"
+        );
+    }
+
+    #[tokio::test]
+    async fn balanced_cannot_be_held_as_in_the_real_daemon() {
+        let backend = PowerProfilesMockBackend::with_active(PowerProfile::Balanced);
+        assert!(backend
+            .hold_profile(PowerProfile::Balanced, "r", "a")
+            .await
+            .is_err());
+        assert!(backend.holds().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_person_changing_the_mode_cancels_every_hold_as_ppd_does() {
+        let backend = PowerProfilesMockBackend::with_active(PowerProfile::Balanced);
+        let first = backend
+            .hold_profile(PowerProfile::Performance, "one", "a")
+            .await
+            .unwrap();
+        let second = backend
+            .hold_profile(PowerProfile::PowerSaver, "two", "a")
+            .await
+            .unwrap();
+        assert_ne!(first, second);
+        backend
+            .set_active_profile(PowerProfile::Balanced)
+            .await
+            .unwrap();
+        assert!(backend.holds().await.unwrap().is_empty());
+        assert_eq!(*backend.released.lock().unwrap(), vec![first, second]);
+    }
+
+    #[tokio::test]
+    async fn releasing_one_hold_leaves_another_app_holding_the_same_profile_for_the_same_reason() {
+        let backend = PowerProfilesMockBackend::with_active(PowerProfile::Balanced);
+        let ours = backend
+            .hold_profile(PowerProfile::Performance, "same", "ours")
+            .await
+            .unwrap();
+        backend
+            .hold_profile(PowerProfile::Performance, "same", "theirs")
+            .await
+            .unwrap();
+        backend.release_profile(ours).await.unwrap();
+        let left = backend.holds().await.unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].application_id, "theirs");
+        assert!(
+            backend.released.lock().unwrap().is_empty(),
+            "our own release is not the person's"
+        );
     }
 }

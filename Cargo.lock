@@ -2634,10 +2634,16 @@ version = "0.1.15"
 dependencies = [
  "anyhow",
  "async-trait",
+ "futures-util",
+ "hyprforge-paths",
+ "hyprforge-power",
  "hyprforge-process",
  "serde",
+ "tempfile",
  "thiserror 2.0.19",
  "tokio",
+ "toml",
+ "toml_edit",
  "tracing",
  "zbus",
 ]

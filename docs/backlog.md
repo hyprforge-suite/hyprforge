@@ -284,7 +284,11 @@ Open work Claude can do unattended. Nothing here blocks a release.
   those two calls. The open part is knowing a game: Steam's and Lutris's
   launches, Wine and Proton, a window that says its content is a game,
   a controller in use — and answering GameMode's own D-Bus name, so a
-  game that asks for it gets ours. It goes in the new power service with
+  game that asks for it gets ours. The service is specified in `.forge/specs/powerd.md`
+  (`hyprforge-powerd`: battery warnings, the controller watcher, this,
+  the sleep record, the keyboard flash); its first two steps are built
+  on the local `forge/powerd` branch — the hold calls in
+  `hyprforge-power`, and `power.toml` and the state directory. It goes in the new power service with
   the low-battery warning. The user's calls: on battery too; a game is
   anything Steam, Lutris, Heroic or Bottles launched, anything under
   Wine or Proton, anything asking for GameMode, and apps the user lists

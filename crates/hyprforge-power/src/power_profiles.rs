@@ -21,7 +21,8 @@
 //! doc for the read-only rule this crate's live tier follows everywhere.
 
 use crate::backend::PowerProfilesBackend;
-use crate::types::{PowerProfile, ProfileError};
+use crate::types::{HoldCookie, PowerProfile, ProfileError, ProfileHold};
+use futures_util::{Stream, StreamExt};
 use std::collections::HashMap;
 use std::time::Duration;
 use zbus::zvariant::OwnedValue;
@@ -44,6 +45,22 @@ trait PowerProfilesDbus {
     fn active_profile(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn set_active_profile(&self, value: &str) -> zbus::Result<()>;
+
+    /// `aa{sv}`: one dict per hold, keys `Profile`, `ApplicationId` and
+    /// `Reason` (the ones `powerprofilesctl list-holds` reads).
+    #[zbus(property)]
+    fn active_profile_holds(&self) -> zbus::Result<Vec<HashMap<String, OwnedValue>>>;
+
+    /// `HoldProfile(sss) -> u`. The hold lasts as long as the *connection*
+    /// that asked.
+    fn hold_profile(&self, profile: &str, reason: &str, application_id: &str) -> zbus::Result<u32>;
+
+    fn release_profile(&self, cookie: u32) -> zbus::Result<()>;
+
+    /// Emitted to the holder when the person switches mode by hand and the
+    /// daemon cancels its hold.
+    #[zbus(signal)]
+    fn profile_released(&self, cookie: u32) -> zbus::Result<()>;
 }
 
 /// Bounds a call and turns a D-Bus failure into something a screen can
@@ -87,6 +104,22 @@ fn profile_name(entry: &HashMap<String, OwnedValue>) -> Option<String> {
     entry.get("Profile").and_then(|v| String::try_from(v.clone()).ok())
 }
 
+/// Reads one entry of `ActiveProfileHolds`. `None` when a key is missing
+/// or the profile is one this crate has no variant for — a hold is never
+/// guessed at. Pure, so it is tested against a hand-built dictionary.
+pub fn hold_from_dict(entry: &HashMap<String, OwnedValue>) -> Option<ProfileHold> {
+    let text = |key: &str| {
+        entry
+            .get(key)
+            .and_then(|v| String::try_from(v.clone()).ok())
+    };
+    Some(ProfileHold {
+        profile: PowerProfile::parse(&text("Profile")?)?,
+        reason: text("Reason")?,
+        application_id: text("ApplicationId")?,
+    })
+}
+
 /// `power-profiles-daemon`, as this crate uses it.
 pub struct PowerProfilesDaemonBackend {
     connection: Connection,
@@ -108,6 +141,23 @@ impl PowerProfilesDaemonBackend {
 
     async fn proxy(&self) -> Result<PowerProfilesDbusProxy<'_>, ProfileError> {
         bounded(TIMEOUT, PowerProfilesDbusProxy::new(&self.connection)).await
+    }
+
+    /// Each cookie the daemon releases on our behalf, which is how a hold
+    /// learns the person chose a mode by hand. The stream ends on an error
+    /// and the caller reconnects; nothing here is cached.
+    ///
+    /// Subscribing is bounded like every other call; waiting for the next
+    /// signal is not, because a signal that never comes is the normal case.
+    pub async fn released(&self) -> Result<impl Stream<Item = HoldCookie> + '_, ProfileError> {
+        let proxy = self.proxy().await?;
+        let stream = bounded(TIMEOUT, proxy.receive_profile_released()).await?;
+        // A signal this code cannot read ends the stream — the caller
+        // reconnects — rather than being dropped: a missed release would
+        // leave it believing it still holds.
+        Ok(stream.scan((), |_, signal| {
+            std::future::ready(signal.args().ok().map(|args| HoldCookie(args.cookie)))
+        }))
     }
 }
 
@@ -136,6 +186,51 @@ impl PowerProfilesBackend for PowerProfilesDaemonBackend {
         let proxy = self.proxy().await?;
         bounded(TIMEOUT, proxy.set_active_profile(profile.as_str())).await
     }
+
+    async fn holds(&self) -> Result<Vec<ProfileHold>, ProfileError> {
+        let proxy = self.proxy().await?;
+        let raw = bounded(TIMEOUT, proxy.active_profile_holds()).await?;
+        // An entry that cannot be read is an error, not a missing row:
+        // "could not tell" must never read as "no holds".
+        raw.iter()
+            .map(|entry| {
+                hold_from_dict(entry).ok_or_else(|| {
+                    // Name the profile when that is what is unknown.
+                    match entry.get("Profile").and_then(|v| String::try_from(v.clone()).ok()) {
+                        Some(name) if PowerProfile::parse(&name).is_none() => {
+                            ProfileError::UnknownProfile(name)
+                        }
+                        _ => ProfileError::Refused(
+                            "a profile hold was not in the shape this version expects".to_string(),
+                        ),
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// The hold belongs to this backend's connection: if the process dies,
+    /// the daemon sees the connection vanish and releases it. A write, so
+    /// no test may call it on the real daemon.
+    async fn hold_profile(
+        &self,
+        profile: PowerProfile,
+        reason: &str,
+        application_id: &str,
+    ) -> Result<HoldCookie, ProfileError> {
+        let proxy = self.proxy().await?;
+        let cookie = bounded(
+            TIMEOUT,
+            proxy.hold_profile(profile.as_str(), reason, application_id),
+        )
+        .await?;
+        Ok(HoldCookie(cookie))
+    }
+
+    async fn release_profile(&self, cookie: HoldCookie) -> Result<(), ProfileError> {
+        let proxy = self.proxy().await?;
+        bounded(TIMEOUT, proxy.release_profile(cookie.0)).await
+    }
 }
 
 #[cfg(test)]
@@ -155,6 +250,43 @@ mod tests {
     #[test]
     fn a_profile_entrys_name_is_read_from_its_profile_key() {
         assert_eq!(profile_name(&entry("balanced")).as_deref(), Some("balanced"));
+    }
+
+    fn hold_entry(pairs: &[(&str, &str)]) -> HashMap<String, OwnedValue> {
+        pairs
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.to_string(),
+                    OwnedValue::try_from(Value::from(*v)).unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_hold_is_read_from_the_three_keys_ppds_own_client_reads() {
+        let hold = hold_from_dict(&hold_entry(&[
+            ("Profile", "performance"),
+            ("Reason", "A game is running"),
+            ("ApplicationId", "hyprforge-powerd"),
+        ]))
+        .unwrap();
+        assert_eq!(hold.profile, PowerProfile::Performance);
+        assert_eq!(hold.reason, "A game is running");
+        assert_eq!(hold.application_id, "hyprforge-powerd");
+    }
+
+    #[test]
+    fn a_hold_naming_a_profile_this_crate_does_not_know_is_not_guessed() {
+        let unknown = hold_entry(&[
+            ("Profile", "turbo"),
+            ("Reason", "r"),
+            ("ApplicationId", "a"),
+        ]);
+        assert_eq!(hold_from_dict(&unknown), None);
+        let missing = hold_entry(&[("Profile", "performance"), ("Reason", "r")]);
+        assert_eq!(hold_from_dict(&missing), None);
     }
 
     /// A dict with no `Profile` key is not something this crate invented
