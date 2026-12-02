@@ -60,7 +60,7 @@ with zero GTK/Qt dependency anywhere in the stack.
 
 | Component | Crate(s) | Replaces | Daemon? | Status |
 |---|---|---|---|---|
-| **Settings app** (shell) | `hyprforge-settings` | GNOME/KDE Settings | no (hosts modules that may talk to daemons) | twenty-three pages over fifteen modules (Set up, Monitors, Window Rules, Shortcuts, Input, Network, Bluetooth, Power, Tray, App shortcuts, Appearance, Desktop, Default Applications, Session, System — Appearance's, Desktop's and Session's tabs became pages of their own; see "Where things stand"), every page restyled to the Settings mockup. App shortcuts edits the suite's own app bindings (Files' `files-config.toml`, Media's `media-config.toml`) on the shared `hyprforge-keys` grammar: each app describes its keys (`--list-keys`, a `hyprforge_keys::Listing`) and the page writes one `[keys]` line at a time through `hyprforge_keys::edit`. Files also edits its own bindings in its Preferences sheet (`hyprforge-files-core`'s `config_edit`) |
+| **Settings app** (shell) | `hyprforge-settings` | GNOME/KDE Settings | no (hosts modules that may talk to daemons) | twenty-four pages over fifteen modules (Set up, Monitors, Window Rules, Shortcuts, Input, Network, Bluetooth, Power, Tray, App shortcuts, Appearance, Desktop, Default Applications, Session, System — Appearance's, Desktop's and Session's tabs became pages of their own; see "Where things stand"), every page restyled to the Settings mockup. App shortcuts edits the suite's own app bindings (Files' `files-config.toml`, Media's `media-config.toml`) on the shared `hyprforge-keys` grammar: each app describes its keys (`--list-keys`, a `hyprforge_keys::Listing`) and the page writes one `[keys]` line at a time through `hyprforge_keys::edit`. Files also edits its own bindings in its Preferences sheet (`hyprforge-files-core`'s `config_edit`) |
 | — Displays module | `hyprforge-displayd` (daemon) | manual `wlr-randr`/GUI fiddling | **yes**, systemd user service, D-Bus API | in progress |
 | — Window Rules module | `hyprforge-windowrules` (lib) | hand-written Lua rules | no | in progress |
 | — Shortcuts module | `hyprforge-shortcuts` (lib) | hand-edited keybinds | no | in progress; TOML storage, Lua codegen, live conflict detection against `hyprctl binds` |
@@ -271,7 +271,7 @@ look now follows the Settings mockup: the shared widget kit, the
 search-first shell with its search palette, the mockup's sidebar, and every
 page (see `crates/hyprforge-settings/DESIGN.md` for how, and for what waits
 on a backend). The
-app is twenty-three pages under Home and seven groups — Connections,
+app is twenty-four pages under Home and seven groups — Connections,
 Devices, Power, Desktop, Apps, People and privacy and System, in
 `crates/hyprforge-settings/src/places.rs` — over fifteen modules, since
 Appearance's, Desktop's and Session's tabs became pages of their own. It was roughly 26.5k lines as of
