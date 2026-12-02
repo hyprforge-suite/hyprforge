@@ -32,6 +32,13 @@ Started and not finished — so a second agent, or the next session, sees
 what is already in hand before it starts the same thing. Say what is
 left, and move an item back to its section if it stops.
 
+- [feature] **Wi-Fi Disconnect, and the connection's address, router and
+  DNS.** Approved 2026-12-01. `NetworkBackend::disconnect()` was already
+  there; Settings only offered it for wired ports. The address panel is a
+  read of NetworkManager's Ip4Config and Ip6Config, shown read-only.
+  Spec in `.forge/specs/network-details.md`; work on `forge/network-details`
+  branches. *Added 2026-12-01.* *Started 2026-12-01.*
+
 ## Needs you
 
 Things only the user can do — an account, a password, a decision, or
@@ -88,28 +95,6 @@ someone watching the screen. Ranked by what each one unblocks.
   `crates/hyprforge-procman` and pushed nowhere. Left: read it,
   fast-forward `next` to it, `tools/hf land procman --next`.
   *Added 2026-11-13.*
-- [decision] **Settings: "Saved · Undo" after a change.** The user asked
-  2026-11-13 for "a bar along the bottom for like apply and other action
-  buttons". Most of it was there: pages that hold changes back already
-  pin a Discard / Apply bar under the page while something waits
-  (`pending_bar`), and whole-page buttons sit beside the title — Window
-  rules' moved there 2026-11-13. What is left is the one new idea: after
-  an instant save, the bar shows "Saved · Undo" for a few seconds. Each
-  module would need its last write kept to undo it; the user's call
-  whether it is worth that. *Added 2026-11-13.*
-- [decision] **The NVIDIA card is held awake by its power setting.**
-  `/sys/bus/pci/devices/0000:01:00.0/power/control` is `on`, which
-  disables runtime power management outright, though the driver runs
-  fine-grained D3 (`DynamicPowerManagement: 2`) and could sleep the card
-  when idle. On battery that is a few watts all the time. Setting it to
-  `auto` (usually a udev rule) is a system change and the user's call.
-  *Added 2026-10-17.*
-- [decision] **Procman: container names, and Podman.** Containers are listed
-  (procman, 2026-10-18), but Docker only names them for the `docker`
-  group, which this user is not in — and that group is root by another
-  name, so joining it is a real decision, not a setting. Without it a
-  container goes by its first process. Podman is not handled until one
-  is installed to read its cgroups from. *Added 2026-10-18.*
 - [feature] **Procman: bandwidth per connection, with root.** Details lists each
   process's connections; their bytes need the eBPF counter to key on
   the socket as well as the process, and loading it needs root — the
@@ -135,38 +120,11 @@ someone watching the screen. Ranked by what each one unblocks.
   — `procman`, `procman-recorded`, `procman-top` — and the README has no
   procman image. The same session can take them (`live-screenshots`
   skill). *Added 2026-10-10.*
-- [decision] **Sound: which audio work comes first.** The suite has no volume,
-  output or per-app mixer anywhere: Settings' Sound page is deferred
-  (`crates/hyprforge-settings/DESIGN.md`, "needs a backend") and the
-  vision's PipeWire module is not started. The biggest visible gap;
-  scope (a Settings page, a tray item, both) is the user's call.
-  *Added 2026-10-11.*
 - [check] **Previous Versions against real snapshots.** Files' sheet has only
   been tested against snapper's documented `info.xml`, never this
   machine's. Apply Set up → "Previous versions" (pkexec, the user's
   password), then look together (`crates/hyprforge-files/DESIGN.md`
   around line 1122). *Added 2026-10-11.*
-- [decision] **The greeter: more than one user, and a session choice.** It logs in
-  one account named in `hyprland-greeter.lua` (`CHANGE_ME`) and always
-  starts Hyprland (`crates/hyprforge-greet/src/main.rs:30`). A user
-  picker needs a design decision: how it meets the export directory and
-  avatars. *Added 2026-10-11.*
-- [decision] **The greeter: a power menu, or deliberately none.** There is no way
-  to shut down or reboot from the login screen
-  (`crates/hyprforge-greet/src/main.rs:85`). authui already has the
-  lock's logind-checked menu; offering power actions before login is a
-  security trade-off for the user to accept. *Added 2026-10-11.*
-- [decision] **The lock screen: input methods.** The greeter has an IME (fcitx5,
-  sandboxed); the lock has none (`docs/lock-and-greeter.md` known gaps),
-  so a password that needs an IME can log in but not unlock. Worth doing
-  is the user's call; testing is by hand on a nested compositor.
-  *Added 2026-10-11.*
-- [decision] **Media's Edit button.** A disabled ✎ in the toolbar
-  (`crates/hyprforge-media/src/view.rs:116`); crop, straighten, exposure
-  and saving a rotation are unbuilt, because `docs/design/media-plan.md`
-  phase 3 leaves writing back to someone's original as a decision
-  nobody has made. Decide, or remove the dead control.
-  *Added 2026-10-11.*
 - [decision] **OK to delete the `files-phones` branch?** On the suite
   repository's GitHub, fully merged; nothing would be lost, deleting is
   the user's say. (The stale agent worktree listed beside it is already
@@ -186,11 +144,6 @@ someone watching the screen. Ranked by what each one unblocks.
 - [check] **Phones and cameras with a real device.** Files' gvfs code was built
   from real published `gio` output and has never seen a phone plugged
   in. *Added 2026-10-07.*
-- [feature] **Network: enterprise Wi-Fi, VPN, hotspot.** 802.1X networks say
-  "Hyprforge cannot join it yet — use nmcli"
-  (`crates/hyprforge-network/src/types.rs:146`); no VPN or hotspot code.
-  Large, and testing needs a real enterprise network or VPN.
-  *Added 2026-10-11.*
 - [decision] **`pam-fprint-grosshack`, or not.** The only way to offer a finger and
   a password at the same moment. A third-party AUR package, so
   installing it is the user's call. *Added 2026-10-10.*
@@ -203,6 +156,78 @@ someone watching the screen. Ranked by what each one unblocks.
 
 Open work Claude can do unattended. Nothing here blocks a release.
 
+- [feature] **Settings: nothing applies instantly.** The user,
+  2026-12-01, approving "Saved · Undo": "for the rebuild of settings I
+  want nothing to be instant". Every page holds its changes behind the
+  Discard / Apply bar (`pending_bar`, which some pages already use), and
+  Undo follows an Apply. Needs a design first: which pages write at once
+  today, and what a radio switch or "connect" is under this rule. Part of
+  the everyday-user rebuild under Needs you, the user's top priority.
+  *Added 2026-11-13.*
+- [feature] **Shut down and restart from the login screen.** Approved
+  2026-12-01. authui's logind-checked menu is shared already
+  (`hyprforge_authui::scene::PowerAction`) and the greeter ignores it
+  (`crates/hyprforge-greet/src/main.rs:85`). Offer only what logind
+  allows the greeter user. One look on the nested compositor is the
+  user's. *Added 2026-10-11.*
+- [feature] **Let the NVIDIA card sleep, then the GPU broker.** Approved
+  2026-12-01. `/sys/bus/pci/devices/0000:01:00.0/power/control` is `on`,
+  which keeps the card awake on battery though the driver can sleep it.
+  First: a Set up step writing a udev rule for `auto`, applied and undone
+  through pkexec — applying it is the user's, with their password. Then
+  procman showing what holds the card awake, and `hyprforge-gpud`
+  (`docs/design/vision.md`): launch routing by policy; moving a running
+  app between GPUs is impossible on any OS. *Added 2026-10-17.*
+- [feature] **Sound: a Settings page and a tray icon.** Approved
+  2026-12-01. The suite has no volume, output or per-app mixer anywhere.
+  A `hyprforge-audio` library first (backend trait and mock, a PipeWire
+  client, a read-only live tier), then the page, the tray item, the
+  per-app mixer. First decision for the design: a native PipeWire binding
+  or bounded `wpctl`/`pw-dump`. *Added 2026-10-11.*
+- [feature] **Date & time and Your account pages in Settings.** Approved
+  2026-12-01. Time zone and automatic time over timedated; name and
+  picture over AccountsService, written where the lock already looks
+  (`crates/hyprforge-lock/src/surface.rs`); a password change through
+  polkit's own prompt. Nothing typed is ever logged. *Added 2026-12-01.*
+- [feature] **Media: crop, straighten and exposure, saved as a copy.**
+  Approved 2026-12-01, which settles `docs/design/media-plan.md` phase 3:
+  an edit is always a new file, never the original. The disabled ✎
+  (`crates/hyprforge-media/src/view.rs:116`) becomes the way in. Lossless
+  rotation first, then crop and straighten, then exposure.
+  *Added 2026-10-11.*
+- [feature] **Settings' rows that wait on a backend.** Approved
+  2026-12-01: VRR on Displays, a battery charge limit where the firmware
+  has one (a root Set up step), Power's 24-hour chart from UPower's
+  history. The live tiling preview, 10-bit and the palette's inline
+  toggle stay listed in `crates/hyprforge-settings/DESIGN.md`.
+  *Added 2026-10-11.*
+- [feature] **Procman: container names through the helper, then Podman.**
+  Approved 2026-12-01, and it answers the docker-group question with
+  "never": the polkit-checked root helper reads the names instead
+  (`crates/hyprforge-procman/src/helper.rs`, `containers.rs`). Podman
+  once one is installed to read its cgroups from. *Added 2026-10-18.*
+- [feature] **Network: hotspot, VPN, then enterprise Wi-Fi.** Approved
+  2026-12-01. Hotspot on and off; NetworkManager's existing VPN and
+  WireGuard connections listed and toggled; a `.conf`/`.ovpn` import;
+  802.1X with a name and password last
+  (`crates/hyprforge-network/src/types.rs` says "use nmcli" today). The
+  live check of each needs the user's real VPN or network.
+  *Added 2026-10-11.*
+- [feature] **A disk manager, `hyprforge-disks`.** Approved 2026-12-01;
+  the user, 2026-11-13: "another item I would like to get on the list is
+  like a disk manager". Read-only first: every drive and its partitions
+  to scale, with SMART health. Then format, partition, resize, encrypt
+  and images. It reuses `hyprforge-volumes`' UDisks2 client, not its
+  inventory, which hides system disks. *Added 2026-11-13.*
+- [feature] **A bar to replace waybar.** Approved 2026-12-01. Workspaces,
+  clock and title on the layer shell; a StatusNotifier watcher and host
+  for the tray's icons (the suite has only the item side today); volume,
+  network and battery from the libraries. After Sound.
+  *Added 2026-10-11.*
+- [chore] **The pruned ideas' last two homes.** Approved 2026-12-01: move
+  the io_uring note (below, in Ideas) into procman's DESIGN.md, and say
+  "tested on Hyprland" in notif's README in place of "any layer-shell
+  compositor". Both are component commits. *Added 2026-12-01.*
 - [bug] **Why receiving one D-Bus signal costs the tray ~45 wakeups.** After
   the 2026-10-17 work the tray idles at ~1,590 wakeups a minute, from
   ~3,400. Measured again 2026-10-18 (one thread, nothing else in the
@@ -222,14 +247,6 @@ Open work Claude can do unattended. Nothing here blocks a release.
 
 Parked on purpose — written down so they are not lost, not scheduled.
 
-- **A disk manager, `hyprforge-disks`.** The user, 2026-11-13: "another
-  item I would like to get on the list is like a disk manager". What
-  GNOME Disks and GParted do: every drive and its partitions drawn to
-  scale, SMART health, format, partition, resize, encrypt, and disk
-  images. The vision's Disk Utility row (`docs/design/vision.md`);
-  `hyprforge-volumes` already speaks UDisks2 for Files (mount, eject,
-  unlock), so it starts from there. Parked behind polishing what exists.
-  *Added 2026-11-13.*
 - **A screenshot tool, like Flameshot.** A new component: drag out a
   region (or pick a window or an output) over a frozen frame, then mark
   it up in place — arrows, boxes, text, highlight, blur and numbered
@@ -238,41 +255,28 @@ Parked on purpose — written down so they are not lost, not scheduled.
   shell and `wlr-screencopy`, and themed like everything else. Large. Parked
   2026-11-13: "I am not ready for the screen shot tool I would prefer to
   polish what we have". *Added 2026-10-12.*
-- **The procman Overview canvas in the theme's derived colours.** The
-  2026-10-18 design canvas (https://claude.ai/artifact/CUua1ZXovfS2c8sHksC5Em)
-  draws fixed hex values; procman now builds artboard C for real and takes
-  its colours from the Theme, so the canvas is history unless it is used
-  for the next design round. *Added 2026-10-18.*
-- **The vision's unbuilt components.** Users and time (accountsservice,
-  timedated), a bar to replace waybar (and be the tray host),
-  Notepad, Calculator, Calendar — `docs/design/vision.md`.
-  Audio is under Needs you. *Added 2026-10-11.*
-- **Settings' "needs a backend" list.** Network's IP/DNS panel and
-  throughput graph, Power's 24-hour chart and charge limit, a live
-  tiling preview, Displays' VRR and 10-bit rows, the palette's inline
-  toggle, Wi-Fi Disconnect (`crates/hyprforge-settings/DESIGN.md`).
+- **The greeter: more than one user, and a session choice.** Later, the
+  user's call 2026-12-01. It logs in the one account named in
+  `hyprland-greeter.lua` and runs one `--command`. A picker needs the
+  user list, avatars, and how per-user themes meet the export directory.
   *Added 2026-10-11.*
-- **The GPU broker, `hyprforge-gpud`.** Launch routing by policy, the
-  discrete GPU kept asleep, and per-app GPU choice moved here from
-  procman. `docs/design/vision.md` has it; moving an arbitrary running
-  app between GPUs is impossible on any OS. *Added 2026-10-10.*
+- **The lock screen: input methods.** Later, the user's call 2026-12-01.
+  The greeter has an IME and the lock has none, so a password that needs
+  one can log in but not unlock (`docs/lock-and-greeter.md`). It would
+  mean trusting the session's input method with the password.
+  *Added 2026-10-11.*
+- **Notepad, Calculator, Calendar.** In `docs/design/vision.md`, not
+  scheduled. *Added 2026-10-11.*
 - **Drops from other apps into Files.** Hyprland 0.56 sends a drag only
   to the first data device a client made, which is iced's clipboard's.
   A fork of that was declined; this waits on Hyprland or iced upstream.
   *Added 2026-10-03.*
 - **An animation curve editor.** Settings can only pick curves the
   config already defines. Large. *Added 2026-10-11.*
-- **Files' deliberate omissions.** Pausing transfers, a content index,
-  `network://` browsing and remembered servers, thumbnails on phones,
-  git and a terminal drawer, writing single-file `.gz` archives; and
-  bulk rename on network shares, unmeasured and outside the job queue
-  (`crates/hyprforge-files/DESIGN.md`). *Added 2026-10-11.*
 - **Procman: io_uring waits are not I/O trouble.** Ghostty idles in
   `io_cqring_wait`, which the kernel counts as iowait, so raw I/O
   pressure reads 80–90% with idle disks. Don't call that "struggling".
   *Added 2026-10-10.*
-- **Blur behind the lock's card.** A software-renderer limit, accepted
-  in `docs/lock-and-greeter.md`. Large, cosmetic. *Added 2026-10-11.*
 - **notif on sway.** Its README claims any layer-shell compositor; the
   sway check is deferred and sway isn't installed. *Added 2026-10-11.*
 
