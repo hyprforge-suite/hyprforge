@@ -220,6 +220,9 @@ pub struct SettingRow<'a, Message> {
     control: Option<Element<'a, Message>>,
     mark: Option<Element<'a, Message>>,
     waiting: bool,
+    /// Whether a Comfortable row's control may go under its label when the
+    /// row is narrow. A link row's chevron never does.
+    stacks: bool,
     index: usize,
     scale: FontScale,
 }
@@ -233,6 +236,7 @@ impl<'a, Message: 'a> SettingRow<'a, Message> {
             control: None,
             mark: None,
             waiting: false,
+            stacks: true,
             index: 1,
             scale,
         }
@@ -267,6 +271,13 @@ impl<'a, Message: 'a> SettingRow<'a, Message> {
         self
     }
 
+    /// A row whose control stays on the label's line at every width: a
+    /// link's chevron is the row's right edge, not a control to move.
+    pub(crate) fn never_stacks(mut self) -> Self {
+        self.stacks = false;
+        self
+    }
+
     /// Where the row sits in a Compact stack: even rows are striped.
     /// Comfortable ignores it. A row built with [`SettingRow::new`] alone
     /// is clear, as [`row_field`](super::row_field) always was.
@@ -278,7 +289,7 @@ impl<'a, Message: 'a> SettingRow<'a, Message> {
 
 impl<'a, Message: 'a> From<SettingRow<'a, Message>> for Element<'a, Message> {
     fn from(setting: SettingRow<'a, Message>) -> Self {
-        let SettingRow { label, hint, control, mark, waiting, index, scale } = setting;
+        let SettingRow { label, hint, control, mark, waiting, stacks, index, scale } = setting;
         let density = density::active();
         let mut left = column![label].spacing(2.0);
         if let Some(hint) = hint {
@@ -322,7 +333,10 @@ impl<'a, Message: 'a> From<SettingRow<'a, Message>> for Element<'a, Message> {
             // gutter's, so its right edge is 12 before the label.
             label = label.push(Space::new().width(Length::Fixed(scale.apply(row_padding_for(density)))));
         }
-        let mut label = label.push(strut);
+        // Comfortable has no strut: the pair below holds the floor itself, so
+        // a row stacked under 520 is not forced to 64 + a control.
+        let mut label = if density == Density::Comfortable { label } else { label.push(strut) };
+        let mark_width = if mark.is_some() { scale.apply(MARK_BOX + 16.0) } else { 0.0 };
         if let Some(mark) = mark {
             let gap = if density == Density::Comfortable { 16.0 } else { spacing::SM };
             // Comfortable: the mark sits in a 22 box whatever its own size,
@@ -336,11 +350,29 @@ impl<'a, Message: 'a> From<SettingRow<'a, Message>> for Element<'a, Message> {
             label = label.push(mark).push(Space::new().width(Length::Fixed(scale.apply(gap))));
         }
         let label = label.push(left.width(Length::Fill));
-        let mut line = row![].spacing(spacing::MD).align_y(iced::Alignment::Center);
-        line = line.push(label.width(Length::Fill));
-        if let Some(control) = control {
-            line = line.push(control);
-        }
+        let line: Element<'a, Message> = if density == Density::Comfortable {
+            // Side by side, or the control under the label's words when the
+            // row is narrower than 520 (scaled with the text): decided in
+            // layout, from the width the row is given.
+            let mut pair = super::adaptive::Adaptive::new(label.width(Length::Fill).into(), control)
+                .spacing(spacing::MD, scale.apply(8.0))
+                .floor(density::setting_row_height(scale) - 2.0 * vertical)
+                .squeeze(scale.apply(super::adaptive::MIN_LABEL), density::control_width(density::ControlWidth::L, scale))
+                .indent(gutter + scale.apply(row_padding_for(density)) + mark_width);
+            pair = if stacks {
+                pair.stack_below(scale.apply(super::adaptive::STACK_BELOW), scale.apply(row_padding_for(density)))
+            } else {
+                pair.never_stacks()
+            };
+            pair.into()
+        } else {
+            let mut line = row![].spacing(spacing::MD).align_y(iced::Alignment::Center);
+            line = line.push(label.width(Length::Fill));
+            if let Some(control) = control {
+                line = line.push(control);
+            }
+            line.into()
+        };
         let row = container(line)
             .padding(iced::Padding {
                 top: vertical,
@@ -445,7 +477,7 @@ impl<'a, Message: Clone + 'a> From<LinkRow<'a, Message>> for Element<'a, Message
             container(crate::glyph::chevron(crate::glyph::Chevron::Right, scale.apply(12.0), theme::text_dim()))
                 .padding(iced::Padding { right: scale.apply(6.0), ..iced::Padding::ZERO }),
         );
-        let mut line = SettingRow::new(label, scale).control(control).waiting(waiting);
+        let mut line = SettingRow::new(label, scale).control(control).waiting(waiting).never_stacks();
         if let Some(hint) = hint {
             line = line.hint(hint);
         }
@@ -800,8 +832,8 @@ mod tests {
         density::testing::with(Density::Comfortable, || {
             let mut list: Element<'_, ()> = setting_list([empty_row(0), empty_row(1), empty_row(2)]).into();
             // Three 64px rows: the hairlines are drawn inside them.
-            assert_eq!(measure(&mut list, 400.0).height, 3.0 * 64.0);
-            let pixels = ink(list, 400, 220);
+            assert_eq!(measure(&mut list, 600.0).height, 3.0 * 64.0);
+            let pixels = ink(list, 600, 220);
             let w = pixels.width() as usize;
             let pixel = |x: f32, y: f32| {
                 let i = (((y * SCALE) as usize) * w + (x * SCALE) as usize) * 4;
@@ -832,12 +864,12 @@ mod tests {
                         .map(|_| setting_row(1, "Label", None, Space::new().width(Length::Fixed(10.0)), scale))
                         .collect();
                     let mut list: Element<'static, ()> = setting_list(rows).into();
-                    measure(&mut list, 400.0).height
+                    measure(&mut list, 900.0).height
                 };
                 let pitch = rows(4) - rows(3);
                 assert!((pitch - 64.0 * s).abs() < 0.01, "the pitch is {pitch} at {s}");
                 let mut links: Element<'static, ()> = setting_list((0..3).map(|_| LinkRow::new("Label", (), scale).into())).into();
-                assert!((measure(&mut links, 400.0).height - 3.0 * 64.0 * s).abs() < 0.01, "link rows too");
+                assert!((measure(&mut links, 900.0).height - 3.0 * 64.0 * s).abs() < 0.01, "link rows too");
             }
         });
     }
@@ -850,17 +882,17 @@ mod tests {
             // hair: it is scaled, and 1.25 and 1.6 are not round.
             for s in [1.0f32, 1.25, 1.6] {
                 let mut plain = setting_row(0, "Label", None, Space::new().width(Length::Fixed(10.0)), FontScale(s));
-                let height = measure(&mut plain, 400.0).height;
+                let height = measure(&mut plain, 900.0).height;
                 assert!((height - 64.0 * s).abs() < 0.01, "a one-line row is {height} tall at {s}");
             }
 
             let tall_hint: Element<'_, ()> = Space::new().height(Length::Fixed(90.0)).into();
             let mut with_hint: Element<'_, ()> =
                 SettingRow::new("Label", scale).hint(tall_hint).control(Space::new()).into();
-            let height = measure(&mut with_hint, 400.0).height;
+            let height = measure(&mut with_hint, 600.0).height;
             assert!(height >= 90.0 + 15.0, "the row is {height}: the hint was clipped to fit");
             // And the label is drawn: the rig is not blind.
-            let lit = ink_box(&ink(with_hint, 400, 160));
+            let lit = ink_box(&ink(with_hint, 600, 160));
             assert!(lit.is_some(), "the rig drew nothing, so it would prove nothing");
         });
     }
@@ -1029,11 +1061,11 @@ mod tests {
     #[test]
     fn a_link_rows_chevron_ends_6_short_of_the_controls_right_edge() {
         density::testing::with(Density::Comfortable, || {
-            let edge = |e| rightmost_ink_x(&ink(e, 400, 70)).expect("the rig drew nothing");
+            let edge = |e| rightmost_ink_x(&ink(e, 600, 70)).expect("the rig drew nothing");
             let (link, drop) = (edge(link_row("Home-5G")), edge(dropdown_row()));
             assert!((drop - link - 6.0).abs() <= 1.0, "chevron ends at {link}, the dropdown at {drop}");
             // The value's right ink, left of the chevron's ink, 20 clear.
-            let pixels = ink(link_row("Home-5G"), 400, 70);
+            let pixels = ink(link_row("Home-5G"), 600, 70);
             let w = pixels.width() as usize;
             let lit_cols: Vec<usize> = (0..w).filter(|&x| (20..50).any(|y| pixels.data()[((y as f32 * SCALE) as usize * w + x) * 4..][..3] != [0, 0, 0][..])).collect();
             // Runs of ink: the last two are the value and the chevron.
@@ -1126,8 +1158,8 @@ mod tests {
             let scale = FontScale::default();
             let plain = || -> Element<'static, ()> { SettingRow::new("Label", scale).control(Space::new()).into() };
             let waiting = || -> Element<'static, ()> { SettingRow::new("Label", scale).control(Space::new()).waiting(true).into() };
-            let without = ink_box(&ink(plain(), 400, 70)).expect("the rig drew nothing").x;
-            let pixels = ink(waiting(), 400, 70);
+            let without = ink_box(&ink(plain(), 600, 70)).expect("the rig drew nothing").x;
+            let pixels = ink(waiting(), 600, 70);
             let with = ink_box(&pixels).expect("the rig drew nothing");
             // The dot is the first ink: its left edge is the row's.
             assert!(with.x < 1.0, "the dot starts at {}", with.x);
@@ -1231,5 +1263,188 @@ mod tests {
             let state = left(state_line(None, "Label", None, scale));
             assert!((state - row_label).abs() <= 1.5, "state line {state}, row label {row_label}");
         });
+    }
+
+    // --- narrow rows ------------------------------------------------------
+
+    fn dropdown_for(scale: FontScale) -> Element<'static, ()> {
+        super::super::dropdown(vec!["a".to_string()], Some("a".to_string()), |_| (), density::ControlWidth::M, scale)
+    }
+
+    /// A row of `width` laid out, as `(its height, rightmost ink)` is not
+    /// needed: layout alone says whether it stacked.
+    fn row_height_at(scale: FontScale, width: f32, control: Element<'static, ()>) -> f32 {
+        let mut row = setting_row(1, "Label", None, control, scale);
+        measure(&mut row, width).height
+    }
+
+    /// Under 520 — scaled with the text, as larger type needs more room
+    /// before a label and its control can share a line — a *wide* control
+    /// goes under the label; at 520 and over it stays on the line, and the
+    /// row is the 64 floor (scaled) it always was. (Width L is the control
+    /// here: it leaves the label under 240 anywhere below the edge.)
+    #[test]
+    fn below_520_a_wide_controls_row_stacks_and_at_520_it_stays_on_the_line() {
+        density::testing::with(Density::Comfortable, || {
+            for s in [1.0f32, 1.25, 1.6] {
+                let scale = FontScale(s);
+                let edge = 520.0 * s;
+                let inline = 64.0 * s;
+                let wide = || -> Element<'static, ()> {
+                    super::super::dropdown(vec!["a".to_string()], Some("a".to_string()), |_| (), density::ControlWidth::L, scale)
+                };
+                for (width, stacked) in [(edge - 1.0, true), (edge, false), (edge + 1.0, false), (edge * 0.8, true), (edge * 1.4, false)] {
+                    let height = row_height_at(scale, width, wide());
+                    if stacked {
+                        assert!(height > inline + 8.0 * s, "{width} wide at {s}: {height} tall, not stacked");
+                    } else {
+                        assert!((height - inline).abs() < 0.01, "{width} wide at {s}: {height} tall, not the {inline} floor");
+                    }
+                }
+            }
+        });
+    }
+
+    /// Only a row whose label would be squeezed moves its control: a switch
+    /// and a short field never leave their label, at any width Settings runs
+    /// at, and a medium control moves once the label would get under 240.
+    #[test]
+    fn a_short_control_stays_on_the_line_and_a_wide_one_moves_when_the_label_would_be_squeezed() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let switch = || -> Element<'static, ()> { super::super::toggle(true, scale).on_toggle(|_| ()).into() };
+            let short = || -> Element<'static, ()> {
+                super::super::text_field("1", "22", density::ControlWidth::S, scale).on_input(|_| ()).into()
+            };
+            for width in [400.0, 320.0] {
+                assert!((row_height_at(scale, width, switch()) - 64.0).abs() < 0.01, "a switch left its label at {width}");
+            }
+            assert!((row_height_at(scale, 400.0, short()) - 64.0).abs() < 0.01, "an S field left its label at 400");
+            // M: inline while the label keeps 240 (519 and 500), moved below.
+            assert!((row_height_at(scale, 519.0, dropdown_for(scale)) - 64.0).abs() < 0.01);
+            assert!(row_height_at(scale, 400.0, dropdown_for(scale)) > 64.0 + 8.0);
+            // L: moved at 519.
+            let long = || super::super::dropdown(vec!["a".to_string()], Some("a".to_string()), |_| (), density::ControlWidth::L, scale);
+            assert!(row_height_at(scale, 519.0, long()) > 64.0 + 8.0);
+            // A link row never moves anything.
+            let mut link: Element<'static, ()> = LinkRow::new("Label", (), scale).value("State").into();
+            assert!((measure(&mut link, 300.0).height - 64.0).abs() < 0.01);
+        });
+    }
+
+    /// A control that asks for the whole width with no cap of its own is
+    /// held to width L, so it cannot take the label's room; and a row given
+    /// no width at all is a finite row.
+    #[test]
+    fn a_greedy_control_is_capped_and_an_unbounded_row_is_finite() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let greedy = || -> Element<'static, ()> {
+                iced::widget::container(Space::new())
+                    .width(Length::Fill)
+                    .height(Length::Fixed(36.0))
+                    .style(|_t: &iced::Theme| container::Style {
+                        background: Some(Background::Color(iced::Color::WHITE)),
+                        ..container::Style::default()
+                    })
+                    .into()
+            };
+            // Wide and inline: the fill is 360, not the row's width, and the label is drawn.
+            let pixels = ink(setting_row(1, "Label", None, greedy(), scale), 900, 70);
+            let w = pixels.width() as usize;
+            let y = (35.0 * SCALE) as usize;
+            let lit: Vec<usize> = (0..w).filter(|&x| pixels.data()[(y * w + x) * 4..][..3] == [255, 255, 255]).collect();
+            let wide = (*lit.last().unwrap() + 1 - lit[0]) as f32 / SCALE;
+            assert!((wide - 360.0).abs() <= 1.5, "a greedy control is {wide} wide");
+            let mut row = setting_row(1, "Label", None, greedy(), scale);
+            assert!(measure(&mut row, 900.0).height - 64.0 < 0.01);
+            // No width at all: the pair itself (a container above it would
+            // pass the infinity on) is finite, and inline.
+            let mut free: Element<'static, ()> = super::super::adaptive::Adaptive::new(
+                scaled_text("Label", 15.0, scale).into(),
+                Some(greedy()),
+            )
+            .floor(40.0)
+            .squeeze(240.0, 360.0)
+            .stack_below(520.0, 4.0)
+            .into();
+            let size = super::super::testing::measure_unbounded(&mut free);
+            assert!(size.width.is_finite() && size.height.is_finite(), "{size:?}");
+            assert!((size.height - 40.0).abs() < 0.01, "an unbounded pair is {} tall", size.height);
+        });
+    }
+
+    /// Stacked, the control sits under the label's words, left-aligned at
+    /// its own width — never stretched across the row.
+    #[test]
+    fn a_stacked_control_is_left_under_the_label_at_its_own_width() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let pixels = ink(setting_row(1, "Label", None, dropdown_for(scale), scale), 400, 140);
+            let w = pixels.width() as usize;
+            // The lower part of the row, where the control is: its ink box.
+            let lit_in = |y0: f32, y1: f32| {
+                let cols: Vec<usize> = (0..w)
+                    .filter(|&x| (((y0 * SCALE) as usize)..((y1 * SCALE) as usize)).any(|y| pixels.data()[(y * w + x) * 4..][..3] != [0, 0, 0][..]))
+                    .collect();
+                (*cols.first().expect("nothing drawn") as f32 / SCALE, (*cols.last().unwrap() + 1) as f32 / SCALE)
+            };
+            let (left, right) = lit_in(50.0, 100.0);
+            // 12 + label 19.5 + 8 = 39.5: the control from there, 36 tall.
+            assert!((left - 18.0).abs() <= 1.5, "the control starts at {left}, under the label at 18");
+            assert!((right - left - 240.0).abs() <= 1.5, "the control is {} wide, not its own 240", right - left);
+        });
+    }
+
+    /// Under a label with a mark, the control starts under the words and
+    /// not under the mark; a hint sits between.
+    #[test]
+    fn a_stacked_control_starts_under_the_words_after_a_mark() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let blank = || -> Element<'static, ()> { Space::new().width(Length::Fixed(22.0)).height(Length::Fixed(22.0)).into() };
+            let row: Element<'static, ()> =
+                SettingRow::new("Label", scale).mark(blank()).hint(hint_text("a hint", scale)).control(dropdown_for(scale)).into();
+            let pixels = ink(row, 480, 160);
+            let w = pixels.width() as usize;
+            let left = (0..w)
+                .find(|&x| (((70.0 * SCALE) as usize)..((120.0 * SCALE) as usize)).any(|y| pixels.data()[(y * w + x) * 4..][..3] != [0, 0, 0][..]))
+                .expect("no control") as f32
+                / SCALE;
+            assert!((left - (18.0 + 22.0 + 16.0)).abs() <= 1.5, "the control starts at {left}");
+        });
+    }
+
+    /// The line between stacked rows is still at the top of the lower one,
+    /// and the rows still sit end to end.
+    #[test]
+    fn stacked_rows_keep_their_hairline_at_the_top_and_sit_end_to_end() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let two = || -> Element<'static, ()> {
+                setting_list([
+                    setting_row(1, "One", None, dropdown_for(scale), scale),
+                    setting_row(1, "Two", None, dropdown_for(scale), scale),
+                ])
+                .into()
+            };
+            let one = row_height_at(scale, 400.0, dropdown_for(scale));
+            let mut list = two();
+            assert!((measure(&mut list, 400.0).height - 2.0 * one).abs() < 0.01, "the list is not two rows end to end");
+            let pixels = ink(two(), 400, 260);
+            let w = pixels.width() as usize;
+            let at = |x: f32, y: f32| pixels.data()[(((y * SCALE) as usize) * w + (x * SCALE) as usize) * 4..][..3].to_vec();
+            assert_ne!(at(300.0, one + 0.3), vec![0, 0, 0], "no hairline at the top of the second row");
+            assert_eq!(at(300.0, one - 6.0), vec![0, 0, 0], "ink above the hairline where the first row is empty");
+        });
+    }
+
+    /// Compact has no stacking: it is the row it always was at any width.
+    #[test]
+    fn a_compact_row_never_stacks() {
+        let scale = FontScale::default();
+        let mut narrow = setting_row(1, "Label", None, dropdown_for(scale), scale);
+        let mut wide = setting_row(1, "Label", None, dropdown_for(scale), scale);
+        assert!((measure(&mut narrow, 400.0).height - measure(&mut wide, 900.0).height).abs() < 0.01);
     }
 }

@@ -88,6 +88,15 @@ pub fn measure(element: &mut Element<'_, ()>, width: f32) -> Size {
     element.as_widget_mut().layout(&mut tree, &renderer, &limits).size()
 }
 
+/// [`measure`] with no limit on the width at all, as a widget inside
+/// something that shrinks to fit is asked.
+pub fn measure_unbounded(element: &mut Element<'_, ()>) -> Size {
+    let renderer = renderer();
+    let mut tree = Tree::new(element.as_widget());
+    let limits = Limits::new(Size::ZERO, Size::new(f32::INFINITY, f32::INFINITY));
+    element.as_widget_mut().layout(&mut tree, &renderer, &limits).size()
+}
+
 /// The right edge, in logical pixels, of the rightmost ink in `pixmap` —
 /// `None` when nothing was drawn. A column of controls "ends on one line"
 /// when this agrees across drawings of each in the same row.

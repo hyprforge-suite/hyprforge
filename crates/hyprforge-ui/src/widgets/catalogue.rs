@@ -15,7 +15,7 @@ use iced::{window, Color, Element, Length, Rectangle, Size};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 const COLUMN_WIDTH: f32 = 680.0;
-const COLUMN_HEIGHT: f32 = 2160.0;
+const COLUMN_HEIGHT: f32 = 2640.0;
 
 /// One density's column: every control, each in its row.
 fn column_of(density: Density) -> Element<'static, ()> {
@@ -94,6 +94,18 @@ fn column_of(density: Density) -> Element<'static, ()> {
         setting_list(links),
         state_line(Some(crate::glyph::battery(0.62, 14.0, theme::text(), theme::text())), "62%, about 3 hours left", None, scale),
         setting_list([waiting]),
+        section_heading("In a column narrower than 520: the switch and link stay, the rest move", scale),
+        container(setting_list([
+            setting_row(1, "Dropdown", None, dropdown(words.to_vec(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale), scale),
+            setting_row(1, "Switch", None, toggle(true, scale).on_toggle(|_| ()), scale),
+            SettingRow::new("With a mark and a hint", scale)
+                .mark(crate::glyph::mark(crate::glyph::Mark::Moon, 22.0, theme::text()))
+                .hint(hint_text("Under the words, not the mark", scale))
+                .control(text_field("Name", "Home-5G", ControlWidth::M, scale).on_input(|_| ()))
+                .into(),
+            LinkRow::new("A link row stays inline", (), scale).value("State").into(),
+        ]))
+        .width(Length::Fixed(480.0)),
         section_heading("Last 24 hours", scale),
         container(level_chart(
             battery_day(),

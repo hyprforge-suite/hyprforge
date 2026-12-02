@@ -907,7 +907,7 @@ mod tests {
         });
     }
 
-    /// One edge: a row is drawn per control, 400 wide, and where its
+    /// One edge: a row is drawn per control, 600 wide, inline (a row under 520 stacks its control), and where its
     /// ink ends is the control's right edge — the row's own end less the
     /// 4px of padding, whatever the control is.
     #[test]
@@ -926,12 +926,12 @@ mod tests {
                 .into_iter()
                 .map(|(name, control)| {
                     let row = setting_row(1, "Label", None, control, scale);
-                    let edge = rightmost_ink_x(&ink(row, 400, 70)).unwrap_or_else(|| panic!("the rig drew no {name}"));
+                    let edge = rightmost_ink_x(&ink(row, 600, 70)).unwrap_or_else(|| panic!("the rig drew no {name}"));
                     (name, edge)
                 })
                 .collect();
             for (name, edge) in &edges {
-                assert!((edge - 396.0).abs() <= 1.0 / SCALE + 0.01, "the {name} ends at {edge}, not at 396: {edges:?}");
+                assert!((edge - 596.0).abs() <= 1.0 / SCALE + 0.01, "the {name} ends at {edge}, not at 596: {edges:?}");
             }
         });
     }
@@ -1168,7 +1168,7 @@ mod tests {
             let drawn = size_of(tri_state(Some(true), |_| ()));
             assert_eq!((drawn.width, drawn.height), (360.0, 36.0));
             let scale = FontScale::default();
-            let edge = |control: Element<'static, ()>| rightmost_ink_x(&ink(setting_row(1, "Label", None, control, scale), 400, 70)).expect("the rig drew nothing");
+            let edge = |control: Element<'static, ()>| rightmost_ink_x(&ink(setting_row(1, "Label", None, control, scale), 600, 70)).expect("the rig drew nothing");
             let (tri, drop) = (edge(tri_state(None, |_| ())), edge(a_dropdown("5 minutes", ControlWidth::M)));
             assert!((tri - drop).abs() <= 1.0, "the choice ends at {tri}, the dropdown at {drop}");
             // Pressing the last segment sends its own value.
@@ -1200,7 +1200,7 @@ mod tests {
             };
             let size = size_of(pair());
             assert_eq!((size.width, size.height), (252.0, 36.0));
-            let edge = |control: Element<'static, ()>| rightmost_ink_x(&ink(setting_row(1, "Label", None, control, scale), 400, 70)).expect("the rig drew nothing");
+            let edge = |control: Element<'static, ()>| rightmost_ink_x(&ink(setting_row(1, "Label", None, control, scale), 600, 70)).expect("the rig drew nothing");
             assert!((edge(pair()) - edge(a_dropdown("5 minutes", ControlWidth::M))).abs() <= 1.0);
         });
     }

@@ -8,6 +8,7 @@
 
 #[cfg(test)]
 mod catalogue;
+mod adaptive;
 mod anchor;
 mod badges;
 mod change;
