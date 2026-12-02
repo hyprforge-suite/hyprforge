@@ -32,6 +32,22 @@ Started and not finished — so a second agent, or the next session, sees
 what is already in hand before it starts the same thing. Say what is
 left, and move an item back to its section if it stops.
 
+- [feature] **The Settings overhaul.** The user, 2026-12-01: "I want a
+  full overhaul of the settings ... think of EVERYTHING that a modern os
+  would need to manage. After we have that I think we need to figure out
+  a proper grouping and then start working on a design one section at a
+  time". In that order, and no page work ahead of it. Step 1 is done and
+  approved: 440 things in `.forge/settings/inventory.json`, kept whole,
+  with the user's additions (live wallpaper; a workspace overview built
+  by us; sleep and hibernate done better; build our own wherever that is
+  sensible rather than shoehorn something in). Step 2, the grouping, is
+  being drawn up as two or three candidates for the user to choose
+  between. Then design, one section at a time. Feeding it:
+  `.forge/specs/settings-staged.md` (nothing applies instantly; eight
+  questions with the user) and `.forge/specs/sleep-hibernate.md` (what
+  sleep does today and what better takes). *Added 2026-12-01.*
+  *Started 2026-12-01.*
+
 ## Needs you
 
 Things only the user can do — an account, a password, a decision, or
