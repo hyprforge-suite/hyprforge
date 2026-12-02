@@ -112,8 +112,10 @@ someone watching the screen. Ranked by what each one unblocks.
   launcher name instead of its class. Written and reviewed 2026-12-01,
   committed on the local branch `forge/procman-app-lookup` inside
   `crates/hyprforge-procman` and pushed nowhere. Left: read it,
-  fast-forward `next` to it, `tools/hf land procman --next`.
-  *Added 2026-11-13.*
+  fast-forward `next` to it, `tools/hf land procman --next`. The same
+  branch carries the io_uring note, moved from Ideas into DESIGN.md; and
+  notif's local `forge/prune-ideas` says "tested on Hyprland" in its
+  README, for `tools/hf land notif`. *Added 2026-11-13.*
 - [feature] **Procman: bandwidth per connection, with root.** Details lists each
   process's connections; their bytes need the eBPF counter to key on
   the socket as well as the process, and loading it needs root — the
@@ -243,10 +245,6 @@ Open work Claude can do unattended. Nothing here blocks a release.
   for the tray's icons (the suite has only the item side today); volume,
   network and battery from the libraries. After Sound.
   *Added 2026-10-11.*
-- [chore] **The pruned ideas' last two homes.** Approved 2026-12-01: move
-  the io_uring note (below, in Ideas) into procman's DESIGN.md, and say
-  "tested on Hyprland" in notif's README in place of "any layer-shell
-  compositor". Both are component commits. *Added 2026-12-01.*
 - [bug] **Why receiving one D-Bus signal costs the tray ~45 wakeups.** After
   the 2026-10-17 work the tray idles at ~1,590 wakeups a minute, from
   ~3,400. Measured again 2026-10-18 (one thread, nothing else in the
@@ -292,12 +290,6 @@ Parked on purpose — written down so they are not lost, not scheduled.
   *Added 2026-10-03.*
 - **An animation curve editor.** Settings can only pick curves the
   config already defines. Large. *Added 2026-10-11.*
-- **Procman: io_uring waits are not I/O trouble.** Ghostty idles in
-  `io_cqring_wait`, which the kernel counts as iowait, so raw I/O
-  pressure reads 80–90% with idle disks. Don't call that "struggling".
-  *Added 2026-10-10.*
-- **notif on sway.** Its README claims any layer-shell compositor; the
-  sway check is deferred and sway isn't installed. *Added 2026-10-11.*
 
 ## Done recently
 
