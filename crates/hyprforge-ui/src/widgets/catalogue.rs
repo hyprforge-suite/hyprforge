@@ -15,7 +15,7 @@ use iced::{window, Color, Element, Length, Rectangle, Size};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 const COLUMN_WIDTH: f32 = 680.0;
-const COLUMN_HEIGHT: f32 = 1980.0;
+const COLUMN_HEIGHT: f32 = 2160.0;
 
 /// One density's column: every control, each in its row.
 fn column_of(density: Density) -> Element<'static, ()> {
@@ -94,6 +94,18 @@ fn column_of(density: Density) -> Element<'static, ()> {
         setting_list(links),
         state_line(Some(crate::glyph::battery(0.62, 14.0, theme::text(), theme::text())), "62%, about 3 hours left", None, scale),
         setting_list([waiting]),
+        section_heading("Last 24 hours", scale),
+        container(level_chart(
+            battery_day(),
+            ["2 PM", "6 PM", "10 PM", "2 AM", "6 AM", "10 AM", "Now"]
+                .iter()
+                .enumerate()
+                .map(|(i, words)| (i as f32 / 6.0, words.to_string()))
+                .collect(),
+            96.0,
+            scale,
+        ))
+        .padding(iced::Padding { left: density::row_gutter(scale) + 4.0, right: 4.0, ..iced::Padding::ZERO }),
         Space::new().height(Length::Fill),
         pending_bar("1 change not applied".into(), None, Some(()), (), scale),
         undo_bar("Saved".into(), Some(()), None, scale),
@@ -104,6 +116,27 @@ fn column_of(density: Density) -> Element<'static, ()> {
     .width(Length::Fixed(COLUMN_WIDTH))
     .height(Length::Fixed(COLUMN_HEIGHT))
     .into()
+}
+
+/// A realistic day, 2 PM to 2 PM at a reading every quarter hour: a
+/// discharge to 23%, a charge to 88%, three hours held there, a fall, two
+/// hours asleep (a gap) and a fall again.
+fn battery_day() -> Vec<LevelPoint> {
+    let hour = |i: usize| i as f32 / 4.0;
+    (0..=96)
+        .map(|i| {
+            let h = hour(i);
+            let (level, lighter) = match h {
+                h if h < 6.0 => (Some(0.70 - 0.47 * h / 6.0), false),
+                h if h < 11.0 => (Some(0.23 + 0.65 * (h - 6.0) / 5.0), true),
+                h if h < 14.0 => (Some(0.88), true),
+                h if h < 19.0 => (Some(0.88 - 0.28 * (h - 14.0) / 5.0), false),
+                h if h < 21.0 => (None, false),
+                h => (Some(0.55 - 0.15 * (h - 21.0) / 3.0), false),
+            };
+            LevelPoint { at: i as f32 / 96.0, level, lighter }
+        })
+        .collect()
 }
 
 /// The seven groups and Home, as a sidebar draws them: marks at 20, Power
