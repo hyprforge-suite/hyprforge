@@ -138,13 +138,28 @@ elif claimed.group(1).lower() != spelled(len(tiers)):
 #
 # The published README opened with "ten screens" and a list of them
 # while the app had thirteen, and the regroup that made them eighteen
-# would have left it saying ten. Titles come from `Screen::title`, the
-# strings the sidebar actually draws.
-settings_main = Path("crates/hyprforge-settings/src/main.rs").read_text()
-title_fn = re.search(r"fn title\(self\) -> &'static str \{(.*?)\n    \}", settings_main, re.S)
-page_titles = re.findall(r'Screen::\w+ => "([^"]+)"', title_fn.group(1)) if title_fn else []
+# would have left it saying ten. Titles come from the strings the
+# app actually draws.
+#
+# Two shapes, because the pinned `main` of the component still has the old
+# one until the next release: `Page::title` in `src/places.rs` when that
+# file exists (the place model: seven groups over their pages), and
+# `Screen::title` in `src/main.rs` otherwise. Both are checked the same
+# way, so the lint passes on either.
+settings_src = Path("crates/hyprforge-settings/src")
+places_rs = settings_src / "places.rs"
+if places_rs.exists():
+    places = places_rs.read_text()
+    page_impl = re.search(r"^impl Page \{(.*?)^\}", places, re.S | re.M)
+    page_titles = re.findall(r'Page::\w+ => "([^"]+)"', page_impl.group(1)) if page_impl else []
+    title_source = "Page::title"
+else:
+    settings_main = (settings_src / "main.rs").read_text()
+    title_fn = re.search(r"fn title\(self\) -> &'static str \{(.*?)\n    \}", settings_main, re.S)
+    page_titles = re.findall(r'Screen::\w+ => "([^"]+)"', title_fn.group(1)) if title_fn else []
+    title_source = "Screen::title"
 if not page_titles:
-    problems.append("couldn't find Settings' page titles in Screen::title to check the README against")
+    problems.append(f"couldn't find Settings' page titles in {title_source} to check the README against")
 # Whitespace collapsed, because prose wraps: "Idle &" ending one line
 # and "lock" starting the next is still the page's name.
 settings_readme = " ".join(Path("crates/hyprforge-settings/README.md").read_text().split())
@@ -158,7 +173,7 @@ if not said:
 elif said.group(1).lower() != spelled(len(page_titles)):
     problems.append(
         f"crates/hyprforge-settings/README.md says {said.group(1)} pages; "
-        f"Screen::title has {len(page_titles)}"
+        f"{title_source} has {len(page_titles)}"
     )
 
 # --- the design-system catalogue names everything hyprforge-ui exports -

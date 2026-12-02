@@ -271,12 +271,10 @@ look now follows the Settings mockup: the shared widget kit, the
 search-first shell with its search palette, the mockup's sidebar, and every
 page (see `crates/hyprforge-settings/DESIGN.md` for how, and for what waits
 on a backend). The
-app is eighteen pages in four groups — System (Displays, Power & battery,
-Keyboard & mouse, Default apps), Connectivity (Network, Bluetooth),
-Hyprland (Windows & workspaces, Keybinds, Animations, Window rules, Idle &
-lock, Session, Advanced) and Personal (Appearance, Wallpaper, Night light,
-Screen sharing, Tray) — over thirteen modules, since Appearance's and
-Desktop's tabs became pages of their own. It was roughly 26.5k lines as of
+app is twenty-three pages under Home and seven groups — Connections,
+Devices, Power, Desktop, Apps, People and privacy and System, in
+`crates/hyprforge-settings/src/places.rs` — over fifteen modules, since
+Appearance's, Desktop's and Session's tabs became pages of their own. It was roughly 26.5k lines as of
 2026-09-27.
 
 `hyprforge-lock` locks, draws, authenticates against PAM or a fingerprint and unlocks, is drawn to the glass-card mockup (as of 2026-09-26), and
