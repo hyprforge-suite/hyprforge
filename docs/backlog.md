@@ -80,6 +80,14 @@ someone watching the screen. Ranked by what each one unblocks.
   Proof is closing it both ways (last tab, titlebar ×) repeatedly with a
   drag done first, then `coredumpctl list hyprforge-files` showing
   nothing new, and the window still closing at once. *Added 2026-10-17.*
+- [chore] **Procman's app lookup is written; merge it into `next`.**
+  Procman now names and gives icons to apps through
+  `MimeDb::app_for_window`, so an X11 app (Bambu Studio) gets its
+  launcher name instead of its class. Written and reviewed 2026-12-01,
+  committed on the local branch `forge/procman-app-lookup` inside
+  `crates/hyprforge-procman` and pushed nowhere. Left: read it,
+  fast-forward `next` to it, `tools/hf land procman --next`.
+  *Added 2026-11-13.*
 - [decision] **Settings: "Saved · Undo" after a change.** The user asked
   2026-11-13 for "a bar along the bottom for like apply and other action
   buttons". Most of it was there: pages that hold changes back already
@@ -206,11 +214,6 @@ Open work Claude can do unattended. Nothing here blocks a release.
   tray, and starting a second one to trace breaks the one-instance rule.
   `sudo strace -c -f -p $(pidof hyprforge-trayd)` for a minute, or
   `perf` installed. *Added 2026-10-17.*
-- [chore] **Procman names apps through `MimeDb::app_for_window`.**
-  `app_history::entry` is the same lookup without `StartupWMClass=`, so
-  an X11 app (Bambu Studio) shows its class. Swap it for the library's
-  once 0.1.16 is on crates.io (`hyprforge-mime` b210c16).
-  *Added 2026-11-13.*
 - [check] **Media's model view, live.** Drag to rotate and pan has never been
   exercised with a real pointer, and view3d's `--screenshot` was not
   carried over. *Added 2026-09-26.*
