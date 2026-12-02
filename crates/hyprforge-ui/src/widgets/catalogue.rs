@@ -15,7 +15,7 @@ use iced::{window, Color, Element, Length, Rectangle, Size};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 const COLUMN_WIDTH: f32 = 680.0;
-const COLUMN_HEIGHT: f32 = 1760.0;
+const COLUMN_HEIGHT: f32 = 1900.0;
 
 /// One density's column: every control, each in its row.
 fn column_of(density: Density) -> Element<'static, ()> {
@@ -24,6 +24,7 @@ fn column_of(density: Density) -> Element<'static, ()> {
     let rows: Vec<Element<'static, ()>> = vec![
         setting_row(1, "Dropdown", None, dropdown(words.to_vec(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale), scale),
         setting_row(1, "Dropdown, long option", None, dropdown(words.to_vec(), Some("Show the power menu".to_string()), |_| (), ControlWidth::M, scale), scale),
+        setting_row(1, "Dropdown, nothing chosen", None, dropdown_saying(words.to_vec(), None::<String>, "Choose…", |_| (), ControlWidth::M, scale), scale),
         setting_row(1, "Text field", None, text_field("Name", "Home-5G", ControlWidth::M, scale).on_input(|_| ()), scale),
         setting_row(1, "Number field", None, text_field("Port", "22", ControlWidth::S, scale).on_input(|_| ()), scale),
         setting_row(1, "Command field", None, text_field("Command", "kitty --single-instance", ControlWidth::L, scale).on_input(|_| ()), scale),
@@ -31,6 +32,18 @@ fn column_of(density: Density) -> Element<'static, ()> {
         setting_row(1, "Switch, off", None, toggle(false, scale).on_toggle(|_| ()), scale),
         setting_row(1, "Two-way choice", None, segmented_choice(&["On", "Off"], Some(&"On"), |l| l.to_string(), |_| (), scale), scale),
         setting_row(1, "Three-way choice", Some(hint_text("A hint under the label", scale).into()), segmented_choice(&["Off", "Always", "Fullscreen"], Some(&"Always"), |l| l.to_string(), |_| (), scale), scale),
+        setting_row(1, "Any, yes or no", None, tri_state(None, |_| ()), scale),
+        setting_row(
+            1,
+            "Position",
+            None,
+            field_pair(
+                text_field("X", "120", ControlWidth::S, scale).on_input(|_| ()),
+                text_field("Y", "48", ControlWidth::S, scale).on_input(|_| ()),
+                scale,
+            ),
+            scale,
+        ),
         setting_row(1, "Slider", None, value_slider(0.0..=100.0, 40.0, 1.0, |_| (), None, "40%".into(), scale), scale),
         setting_row(
             1,

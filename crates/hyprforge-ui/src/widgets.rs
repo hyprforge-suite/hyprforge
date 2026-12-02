@@ -38,7 +38,7 @@ pub use drag::{drag_card, drop_target_style, DragCard, DropLook};
 pub use crumbs::{breadcrumb, Crumb};
 pub use clamped_text::{clamp, clamped_text, ClampedText, ELLIPSIS};
 pub use controls::{
-    dropdown, dropdown_menu_style, dropdown_style, segment_style, segmented, segmented_choice,
+    dropdown, dropdown_menu_style, dropdown_saying, dropdown_style, field_pair, segment_style, segmented, segmented_choice,
     slider_style, step_index, stepped_slider, text_field, toggle, toggle_style, value_slider,
     SegmentLook,
 };
@@ -351,6 +351,25 @@ pub fn tri_state<'a, Message: Clone + 'a>(
     value: Option<bool>,
     on_select: impl Fn(Option<bool>) -> Message,
 ) -> Element<'a, Message> {
+    if crate::density::active() == crate::density::Density::Comfortable {
+        // Three equal segments filling width L, one control tall: the same
+        // control as any other three-way choice, so it ends where the
+        // rows' controls end instead of being three buttons of at least 96
+        // wide each, which overflowed L.
+        let scale = FontScale(theme::active().font_scale);
+        return segmented_choice(
+            &[None, Some(true), Some(false)],
+            Some(&value),
+            |choice: &Option<bool>| match choice {
+                None => "Any",
+                Some(true) => "Yes",
+                Some(false) => "No",
+            }
+            .to_string(),
+            on_select,
+            scale,
+        );
+    }
     let option = |label: &'a str, choice: Option<bool>| {
         let button = if value == choice {
             primary_button(label)

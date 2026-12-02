@@ -299,6 +299,44 @@ where
     V: std::borrow::Borrow<T> + 'a,
     Message: Clone + 'a,
 {
+    dropdown_with(options, selected, None, on_select, width, scale)
+}
+
+/// A [`dropdown`] that says something while nothing is chosen — "Choose…",
+/// "Select a monitor", "Not chosen — whatever registered for it" — in the
+/// dim colour at the value size. The words are gone once `selected` is
+/// `Some`.
+pub fn dropdown_saying<'a, T, L, V, Message>(
+    options: L,
+    selected: Option<V>,
+    saying: impl Into<String>,
+    on_select: impl Fn(T) -> Message + 'a,
+    width: ControlWidth,
+    scale: FontScale,
+) -> Element<'a, Message>
+where
+    T: ToString + PartialEq + Clone + 'a,
+    L: std::borrow::Borrow<[T]> + 'a,
+    V: std::borrow::Borrow<T> + 'a,
+    Message: Clone + 'a,
+{
+    dropdown_with(options, selected, Some(saying.into()), on_select, width, scale)
+}
+
+fn dropdown_with<'a, T, L, V, Message>(
+    options: L,
+    selected: Option<V>,
+    saying: Option<String>,
+    on_select: impl Fn(T) -> Message + 'a,
+    width: ControlWidth,
+    scale: FontScale,
+) -> Element<'a, Message>
+where
+    T: ToString + PartialEq + Clone + 'a,
+    L: std::borrow::Borrow<[T]> + 'a,
+    V: std::borrow::Borrow<T> + 'a,
+    Message: Clone + 'a,
+{
     let wide = density::control_width(width, scale);
     let mut padding = control_padding(scale);
     let comfortable = density::active() == Density::Comfortable;
@@ -306,13 +344,18 @@ where
         // Room on the right for the chevron drawn over it below.
         padding.right = scale.apply(12.0 + 10.0 + 8.0);
     }
-    let list = pick_list(options, selected, on_select)
+    let mut list = pick_list(options, selected, on_select)
         .width(Length::Fixed(wide))
         .padding(padding)
         .text_size(scale.apply(density::VALUE_TEXT_BASE))
         .text_line_height(LineHeight::Absolute(Pixels(scale.apply(CONTROL_LINE_BASE))))
         .style(dropdown_style)
         .menu_style(dropdown_menu_style);
+    // Set before the chevron is stacked on: it is the list's own, and
+    // `dropdown_style` already draws it in the dim colour.
+    if let Some(saying) = saying {
+        list = list.placeholder(saying);
+    }
     if !comfortable {
         return list.into();
     }
@@ -334,6 +377,23 @@ where
     .width(Length::Fixed(wide))
     .height(Length::Fixed(density::control_height(scale)))
     .into()
+}
+
+/// Two short fields side by side — X and Y, width and height, minimum and
+/// maximum — as one control: each [`ControlWidth::S`] wide with 12 between,
+/// 252 at 100%.
+///
+/// Used as a setting row's control the pair ends on the same right edge as
+/// every other control; a bare `row![a, b]` would sit at the left of
+/// whatever it was put in. The fields are given as [`text_field`]s, and
+/// their width is set here, so a pair cannot be anything but two Ss.
+pub fn field_pair<'a, Message: Clone + 'a>(
+    first: TextInput<'a, Message>,
+    second: TextInput<'a, Message>,
+    scale: FontScale,
+) -> Element<'a, Message> {
+    let short = Length::Fixed(density::control_width(ControlWidth::S, scale));
+    row![first.width(short), second.width(short)].spacing(scale.apply(12.0)).into()
 }
 
 /// A text field, one [`density::control_height`] tall and a fixed
@@ -830,14 +890,14 @@ mod tests {
         assert!((scaled.height - 42.0).abs() < 0.01);
     }
 
-    /// `tri_state` is built from the shared buttons: in Comfortable they
-    /// are one height too, so the three sit level.
+    /// What the window-rule editor has always drawn: three
+    /// buttons, 4 apart, each its words and the default padding.
     #[test]
-    fn a_tri_state_is_three_buttons_of_one_height() {
-        comfortable(|| {
-            let drawn = size_of(tri_state(Some(true), |_| ()));
-            assert_eq!(drawn.height, 36.0);
-        });
+    fn a_compact_tri_state_is_three_buttons_four_apart() {
+        let drawn = size_of(tri_state(Some(true), |_| ()));
+        assert!(near(drawn.height, 30.8), "{} tall", drawn.height);
+        let words: f32 = ["Any", "Yes", "No"].iter().map(|w| size_of(iced::widget::text(*w).into()).width + 20.0).sum();
+        assert!(near(drawn.width, words + 8.0), "{} wide for {words} of buttons", drawn.width);
     }
 
 
@@ -891,6 +951,103 @@ mod tests {
             click(&mut sim, iced::Point::new(60.0, 36.0 + 36.0 + 18.0));
             let chosen: Vec<String> = sim.into_messages().collect();
             assert_eq!(chosen, vec!["Show the power menu".to_string()]);
+        });
+    }
+
+    /// A dropdown with nothing chosen says so, and the words are a way in:
+    /// a press on them opens the list, and an option can be chosen.
+    #[test]
+    fn a_press_on_the_placeholder_opens_the_dropdown_and_an_option_can_be_chosen() {
+        use iced::mouse::{Button, Event as M};
+        comfortable(|| {
+            let element: Element<'static, String> = dropdown_saying(
+                options(),
+                None::<String>,
+                "Choose…",
+                |chosen: String| chosen,
+                ControlWidth::M,
+                FontScale::default(),
+            );
+            let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(400.0, 300.0), element);
+            let click = |sim: &mut iced_test::Simulator<'_, String>, at: iced::Point| {
+                sim.point_at(at);
+                let _ = sim.simulate([
+                    iced::Event::Mouse(M::CursorMoved { position: at }),
+                    iced::Event::Mouse(M::ButtonPressed(Button::Left)),
+                    iced::Event::Mouse(M::ButtonReleased(Button::Left)),
+                ]);
+            };
+            click(&mut sim, iced::Point::new(30.0, 18.0));
+            click(&mut sim, iced::Point::new(60.0, 36.0 + 36.0 + 18.0));
+            let chosen: Vec<String> = sim.into_messages().collect();
+            assert_eq!(chosen, vec!["Show the power menu".to_string()]);
+        });
+    }
+
+    /// The words are for when nothing is chosen: with a selection the
+    /// dropdown draws exactly what one without a placeholder does, and
+    /// with none it draws something more, in both densities.
+    #[test]
+    fn the_placeholder_is_drawn_only_while_nothing_is_chosen() {
+        for density in [Density::Compact, Density::Comfortable] {
+            with(density, || {
+                let scale = FontScale::default();
+                let drawn = |e: Element<'static, ()>| ink(e, 300, 60).data().to_vec();
+                let plain = |selected: Option<String>| -> Element<'static, ()> { dropdown(options(), selected, |_| (), ControlWidth::M, scale) };
+                let saying = |selected: Option<String>| -> Element<'static, ()> {
+                    dropdown_saying(options(), selected, "Choose something", |_| (), ControlWidth::M, scale)
+                };
+                let chosen = Some("5 minutes".to_string());
+                assert_eq!(drawn(saying(chosen.clone())), drawn(plain(chosen)), "{density:?}: words drawn over a selection");
+                assert_ne!(drawn(saying(None)), drawn(plain(None)), "{density:?}: no words with nothing chosen");
+            });
+        }
+    }
+
+    /// Three equal segments at width L and one control tall — the same
+    /// control as any other three-way choice — ending where a dropdown
+    /// does. (Three buttons of at least 96 each overflowed L and clipped
+    /// the last one in the window-rule editor.)
+    #[test]
+    fn a_comfortable_tri_state_is_width_l_and_one_control_tall_and_ends_on_the_edge() {
+        comfortable(|| {
+            let drawn = size_of(tri_state(Some(true), |_| ()));
+            assert_eq!((drawn.width, drawn.height), (360.0, 36.0));
+            let scale = FontScale::default();
+            let edge = |control: Element<'static, ()>| rightmost_ink_x(&ink(setting_row(1, "Label", None, control, scale), 400, 70)).expect("the rig drew nothing");
+            let (tri, drop) = (edge(tri_state(None, |_| ())), edge(a_dropdown("5 minutes", ControlWidth::M)));
+            assert!((tri - drop).abs() <= 1.0, "the choice ends at {tri}, the dropdown at {drop}");
+            // Pressing the last segment sends its own value.
+            let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(400.0, 60.0), tri_state(None, |v| v));
+            sim.point_at(iced::Point::new(330.0, 18.0));
+            use iced::mouse::{Button, Event as M};
+            let _ = sim.simulate([
+                iced::Event::Mouse(M::CursorMoved { position: iced::Point::new(330.0, 18.0) }),
+                iced::Event::Mouse(M::ButtonPressed(Button::Left)),
+                iced::Event::Mouse(M::ButtonReleased(Button::Left)),
+            ]);
+            let sent: Vec<Option<bool>> = sim.into_messages().collect();
+            assert_eq!(sent, vec![Some(false)]);
+        });
+    }
+
+    /// Two short fields as one control: 120 + 12 + 120, ending on the
+    /// rows' right edge where a bare row would sit at the left.
+    #[test]
+    fn a_field_pair_is_252_wide_and_ends_on_the_controls_right_edge() {
+        comfortable(|| {
+            let scale = FontScale::default();
+            let pair = || -> Element<'static, ()> {
+                field_pair(
+                    text_field("X", "10", ControlWidth::S, scale).on_input(|_| ()),
+                    text_field("Y", "20", ControlWidth::S, scale).on_input(|_| ()),
+                    scale,
+                )
+            };
+            let size = size_of(pair());
+            assert_eq!((size.width, size.height), (252.0, 36.0));
+            let edge = |control: Element<'static, ()>| rightmost_ink_x(&ink(setting_row(1, "Label", None, control, scale), 400, 70)).expect("the rig drew nothing");
+            assert!((edge(pair()) - edge(a_dropdown("5 minutes", ControlWidth::M))).abs() <= 1.0);
         });
     }
 }
