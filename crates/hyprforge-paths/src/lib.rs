@@ -324,26 +324,50 @@ pub fn create_dir_private(path: &std::path::Path) -> std::io::Result<()> {
 /// `protected_symlinks` rule for shared directories; a stow or
 /// home-manager link is always the user's own.
 ///
-/// A dangling link is followed one level by hand — `canonicalize` needs
-/// the target to exist — with a relative link text resolved against the
-/// link's own directory, the way the kernel resolves it.
-fn write_target(path: &std::path::Path, me: Option<u32>) -> std::path::PathBuf {
+/// A chain of links is followed by hand when `canonicalize` cannot do it
+/// (it needs the target to exist), with a relative link text resolved
+/// against the link's own directory, the way the kernel resolves it. The
+/// walk is bounded: a loop (or a chain longer than the kernel itself would
+/// follow) is an error that names the path, and nothing is written — left
+/// alone, the write would rename over one of the links in the loop and
+/// replace it with a file. A link to a file that does not exist yet is
+/// written through, as a first save should be, **if the directory it names
+/// exists**: this function does not create a directory in someone's
+/// dotfiles repository on the strength of a link that may be a typo.
+fn write_target(path: &std::path::Path, me: Option<u32>) -> std::io::Result<std::path::PathBuf> {
     use std::os::unix::fs::MetadataExt as _;
     let ours = match std::fs::symlink_metadata(path) {
         Ok(m) => m.file_type().is_symlink() && me.is_some() && Some(m.uid()) == me,
         Err(_) => false,
     };
     if !ours {
-        return path.to_path_buf();
+        return Ok(path.to_path_buf());
     }
     if let Ok(real) = std::fs::canonicalize(path) {
-        return real;
+        return Ok(real);
     }
-    match std::fs::read_link(path) {
-        Ok(text) if text.is_absolute() => text,
-        Ok(text) => path.parent().map(|p| p.join(&text)).unwrap_or(text),
-        Err(_) => path.to_path_buf(),
+    /// Linux stops at 40 links in one lookup.
+    const MAX_HOPS: usize = 40;
+    let mut at = path.to_path_buf();
+    for _ in 0..MAX_HOPS {
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => {
+                let text = std::fs::read_link(&at)?;
+                at = if text.is_absolute() { text } else { at.parent().map(|p| p.join(&text)).unwrap_or(text) };
+            }
+            _ => {
+                let parent_exists = at.parent().is_none_or(|p| p.as_os_str().is_empty() || p.is_dir());
+                if !parent_exists {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        format!("{} is a link to {}, whose directory does not exist", path.display(), at.display()),
+                    ));
+                }
+                return Ok(at);
+            }
+        }
     }
+    Err(std::io::Error::other(format!("{} is a link that leads back to itself or is too long to follow", path.display())))
 }
 
 fn write_atomic_inner(path: &std::path::Path, contents: &[u8], mode: Option<u32>) -> std::io::Result<()> {
@@ -355,7 +379,7 @@ fn write_atomic_inner(path: &std::path::Path, contents: &[u8], mode: Option<u32>
 fn write_atomic_as(path: &std::path::Path, contents: &[u8], mode: Option<u32>, me: Option<u32>) -> std::io::Result<()> {
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 
-    let path = &write_target(path, me);
+    let path = &write_target(path, me)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -833,6 +857,50 @@ mod tests {
 
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(dir.path().join("repo/files.toml")).unwrap(), "body");
+    }
+
+    #[test]
+    fn a_loop_of_links_is_refused_and_every_link_stays_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.toml"), dir.path().join("b.toml"));
+        std::os::unix::fs::symlink("b.toml", &a).unwrap();
+        std::os::unix::fs::symlink("a.toml", &b).unwrap();
+
+        let err = write_atomic(&a, "body").unwrap_err();
+
+        assert!(err.to_string().contains("a.toml"), "{err}");
+        for link in [&a, &b] {
+            assert!(std::fs::symlink_metadata(link).unwrap().file_type().is_symlink());
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2, "something was written");
+    }
+
+    #[test]
+    fn a_link_to_a_directory_that_does_not_exist_is_refused_and_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("files.toml");
+        std::os::unix::fs::symlink("no-such-repo/files.toml", &link).unwrap();
+
+        let err = write_atomic(&link, "body").unwrap_err();
+
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+        assert!(!dir.path().join("no-such-repo").exists());
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    }
+
+    #[test]
+    fn a_chain_of_links_ending_nowhere_is_written_through_to_its_end() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("repo")).unwrap();
+        let (a, b) = (dir.path().join("a.toml"), dir.path().join("b.toml"));
+        std::os::unix::fs::symlink("b.toml", &a).unwrap();
+        std::os::unix::fs::symlink("repo/real.toml", &b).unwrap();
+
+        write_atomic(&a, "body").unwrap();
+
+        assert!(std::fs::symlink_metadata(&a).unwrap().file_type().is_symlink());
+        assert!(std::fs::symlink_metadata(&b).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(dir.path().join("repo/real.toml")).unwrap(), "body");
     }
 
     /// The temp name is predictable (`.<name>.<pid>.<n>.tmp`), so someone

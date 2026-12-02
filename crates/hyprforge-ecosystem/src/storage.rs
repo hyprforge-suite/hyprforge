@@ -941,4 +941,121 @@ mod tests {
         assert!(!after.contains("# Screen off.") && !after.contains("# Sleep, but only on battery.") && !after.contains("condition_cmd"), "{after}");
         assert!(after.contains("timeout = 999"), "{after}");
     }
+
+    // ---- Saving through a link, and over a mode. ------------------------------
+
+    use std::os::unix::fs::symlink;
+
+    fn is_link(path: &Path) -> bool {
+        std::fs::symlink_metadata(path).unwrap().file_type().is_symlink()
+    }
+
+    fn changed(settings: &mut idle::Settings) {
+        settings.general.lock_cmd = "hyprlock".into();
+    }
+
+    #[test]
+    fn a_save_through_a_symlink_leaves_the_link_a_link_and_changes_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("dotfiles-idle.toml"), dir.path().join("idle.toml"));
+        std::fs::write(&real, COMMENTED).unwrap();
+        symlink(&real, &link).unwrap();
+        let mut settings: idle::Settings = load(&link).unwrap();
+        changed(&mut settings);
+        save(&link, &settings).unwrap();
+        assert!(is_link(&link));
+        assert_eq!(std::fs::read_link(&link).unwrap(), real);
+        let text = std::fs::read_to_string(&real).unwrap();
+        assert!(text.contains("lock_cmd = \"hyprlock\"") && text.contains("# Dim the screen first."), "{text}");
+    }
+
+    #[test]
+    fn a_save_through_a_chain_of_two_links_changes_the_file_at_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let (real, middle, link) = (dir.path().join("real.toml"), dir.path().join("middle.toml"), dir.path().join("idle.toml"));
+        std::fs::write(&real, COMMENTED).unwrap();
+        symlink(&real, &middle).unwrap();
+        symlink(&middle, &link).unwrap();
+        let mut settings: idle::Settings = load(&link).unwrap();
+        changed(&mut settings);
+        save(&link, &settings).unwrap();
+        assert!(is_link(&link) && is_link(&middle));
+        assert!(std::fs::read_to_string(&real).unwrap().contains("lock_cmd = \"hyprlock\""));
+    }
+
+    #[test]
+    fn a_relative_link_target_resolves_against_the_links_own_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("dotfiles")).unwrap();
+        std::fs::create_dir_all(dir.path().join("config")).unwrap();
+        let real = dir.path().join("dotfiles/idle.toml");
+        std::fs::write(&real, COMMENTED).unwrap();
+        let link = dir.path().join("config/idle.toml");
+        symlink("../dotfiles/idle.toml", &link).unwrap();
+        let mut settings: idle::Settings = load(&link).unwrap();
+        changed(&mut settings);
+        save(&link, &settings).unwrap();
+        assert!(is_link(&link));
+        assert!(std::fs::read_to_string(&real).unwrap().contains("lock_cmd = \"hyprlock\""));
+    }
+
+    #[test]
+    fn a_loop_of_links_is_refused_and_nothing_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.toml"), dir.path().join("b.toml"));
+        symlink("b.toml", &a).unwrap();
+        symlink("a.toml", &b).unwrap();
+        let err = save(&a, &Sample::default()).unwrap_err();
+        assert!(err.to_string().contains("a.toml"), "{err}");
+        assert!(is_link(&a) && is_link(&b));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_link_to_a_file_that_is_not_there_yet_is_a_first_save_into_its_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("dotfiles")).unwrap();
+        let link = dir.path().join("idle.toml");
+        symlink("dotfiles/idle.toml", &link).unwrap();
+        let settings = idle::Settings { listeners: vec![listener(60, "x")], ..Default::default() };
+        save(&link, &settings).unwrap();
+        assert!(is_link(&link));
+        assert_eq!(load::<idle::Settings>(&dir.path().join("dotfiles/idle.toml")).unwrap(), settings);
+    }
+
+    #[test]
+    fn a_link_to_a_directory_that_is_not_there_is_refused_and_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("idle.toml");
+        symlink("missing/idle.toml", &link).unwrap();
+        assert!(save(&link, &idle::Settings::default()).is_err());
+        assert!(!dir.path().join("missing").exists());
+        assert!(is_link(&link));
+    }
+
+    #[test]
+    fn a_save_keeps_the_mode_a_file_already_had() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, path) = on_disk(COMMENTED);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let mut settings: idle::Settings = load(&path).unwrap();
+        changed(&mut settings);
+        save(&path, &settings).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("hyprlock"));
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777, 0o600);
+    }
+
+    #[test]
+    fn a_save_with_nothing_changed_through_a_link_does_not_replace_the_target() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("real.toml"), dir.path().join("idle.toml"));
+        std::fs::write(&real, COMMENTED).unwrap();
+        symlink(&real, &link).unwrap();
+        let before = std::fs::metadata(&real).unwrap().ino();
+        let settings: idle::Settings = load(&link).unwrap();
+        save(&link, &settings).unwrap();
+        assert_eq!(std::fs::metadata(&real).unwrap().ino(), before);
+        assert!(is_link(&link));
+    }
 }
