@@ -154,6 +154,21 @@ fn classify(error: ProtocolError) -> AudioError {
     }
 }
 
+/// A reply that arrived and could not be understood. The frame was whole and
+/// the stream is still in step, so this is a refusal of that one request and
+/// not the server going away: an `UnexpectedEof` out of a body that is merely
+/// short must not read as `Unavailable`. Names what was being read, never
+/// the bytes.
+fn unreadable(what: &str, error: ProtocolError) -> AudioError {
+    match error {
+        ProtocolError::ServerError(_) | ProtocolError::Timeout => classify(error),
+        _ => {
+            let what = what.rsplit("::").next().unwrap_or(what);
+            AudioError::Refused(format!("The sound server's reply ({what}) could not be understood."))
+        }
+    }
+}
+
 /// `path` is `None` when no socket was found at all.
 fn classify_connect(path: Option<&Path>, error: io::Error) -> AudioError {
     use io::ErrorKind::*;
@@ -165,6 +180,148 @@ fn classify_connect(path: Option<&Path>, error: io::Error) -> AudioError {
         TimedOut => AudioError::TimedOut(TIMEOUT),
         _ => AudioError::Refused(error.to_string()),
     }
+}
+
+/// Where to look for the server's socket, in the order the PulseAudio client
+/// library documents: `$PULSE_SERVER` when it names a unix socket,
+/// `$PULSE_RUNTIME_PATH/native`, `$XDG_RUNTIME_DIR/pulse/native`.
+///
+/// Done here and not by `pulseaudio::socket_path_from_env`, which gives up
+/// when its *first* candidate fails `stat` (`.ok()?` inside the loop) instead
+/// of trying the next: a stale `$PULSE_SERVER` then hides a perfectly good
+/// `$XDG_RUNTIME_DIR/pulse/native`. Pure over an environment lookup so the
+/// order is tested without touching the process environment.
+fn socket_candidates(env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(server) = env("PULSE_SERVER") {
+        // Anything but `unix:` is a remote server, which this crate does not
+        // speak to.
+        if let Some(path) = server.strip_prefix("unix:").filter(|p| !p.is_empty()) {
+            out.push(PathBuf::from(path));
+        }
+    }
+    if let Some(dir) = env("PULSE_RUNTIME_PATH").filter(|d| !d.is_empty()) {
+        out.push(PathBuf::from(dir).join("native"));
+    }
+    if let Some(dir) = env("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()) {
+        out.push(PathBuf::from(dir).join("pulse/native"));
+    }
+    out
+}
+
+/// No candidate was a socket. Says which were tried, so "no sound server" can
+/// be told apart from "looked in the wrong place".
+#[derive(Debug, PartialEq, Eq)]
+struct NoSocket {
+    tried: Vec<PathBuf>,
+}
+
+impl std::fmt::Display for NoSocket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.tried.is_empty() {
+            return write!(f, "no socket location is set (PULSE_SERVER, PULSE_RUNTIME_PATH, XDG_RUNTIME_DIR)");
+        }
+        write!(f, "no sound server socket at")?;
+        for (i, path) in self.tried.iter().enumerate() {
+            write!(f, "{} {}", if i == 0 { "" } else { "," }, path.display())?;
+        }
+        Ok(())
+    }
+}
+
+/// The first candidate `usable` accepts. Every candidate is tried: one that
+/// fails does not end the search.
+fn locate_socket(
+    env: impl Fn(&str) -> Option<String>,
+    usable: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, NoSocket> {
+    let tried = socket_candidates(env);
+    match tried.iter().find(|p| usable(p)) {
+        Some(found) => Ok(found.clone()),
+        None => Err(NoSocket { tried }),
+    }
+}
+
+fn is_socket(path: &Path) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    std::fs::metadata(path).is_ok_and(|m| m.file_type().is_socket())
+}
+
+/// PulseAudio's `PA_NATIVE_COOKIE_LENGTH`.
+const COOKIE_LEN: usize = 256;
+
+/// What the cookie file turned out to be. Absent is fine (`pipewire-pulse`
+/// ignores the cookie); *present but unusable* is not the same thing, and is
+/// carried so a refused login can say so. Never holds a reason that quotes
+/// the bytes, and never prints them.
+#[derive(Default)]
+pub(crate) enum Cookie {
+    /// No cookie file exists: authenticate without one.
+    #[default]
+    Absent,
+    Bytes(Vec<u8>),
+    /// The file exists and could not be used. The path and a short reason.
+    Unusable { path: PathBuf, reason: String },
+}
+
+// Hand-written: the derived one would print the cookie.
+impl std::fmt::Debug for Cookie {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Cookie::Absent => f.write_str("Cookie::Absent"),
+            Cookie::Bytes(_) => f.write_str("Cookie::Bytes(..)"),
+            Cookie::Unusable { path, reason } => {
+                write!(f, "Cookie::Unusable {{ path: {path:?}, reason: {reason:?} }}")
+            }
+        }
+    }
+}
+
+impl Cookie {
+    /// `path` is where the cookie is if it exists at all (`None`: nowhere).
+    pub(crate) fn read(path: Option<PathBuf>) -> Cookie {
+        let Some(path) = path else { return Cookie::Absent };
+        match std::fs::read(&path) {
+            Ok(bytes) if bytes.len() == COOKIE_LEN => Cookie::Bytes(bytes),
+            // Only that it is the wrong size, not what size it is.
+            Ok(_) => Cookie::Unusable { path, reason: "is the wrong size for a cookie".into() },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Cookie::Absent,
+            Err(e) => Cookie::Unusable { path, reason: format!("could not be read ({})", e.kind()) },
+        }
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        match self {
+            Cookie::Bytes(b) => b.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// An authentication refusal, with the cookie's state if it is a
+    /// plausible cause.
+    fn explain(&self, refusal: AudioError) -> AudioError {
+        match (self, refusal) {
+            (Cookie::Unusable { path, reason }, AudioError::Refused(why)) => AudioError::Refused(format!(
+                "{why}. The authentication cookie at {} {reason}, so the server was asked without one.",
+                path.display()
+            )),
+            (_, other) => other,
+        }
+    }
+}
+
+/// The command tag and sequence number at the front of a frame's payload: two
+/// tagged u32s, `'L'` and four big-endian bytes each. Read by hand, before
+/// any body is parsed, so a reply whose body the crate cannot read still goes
+/// to the request that is waiting for it.
+fn frame_header(payload: &[u8]) -> Option<(u32, u32)> {
+    fn tagged(bytes: &[u8]) -> Option<u32> {
+        match bytes {
+            [b'L', a, b, c, d, ..] => Some(u32::from_be_bytes([*a, *b, *c, *d])),
+            _ => None,
+        }
+    }
+    Some((tagged(payload)?, tagged(payload.get(5..)?)?))
 }
 
 // --- Transport -----------------------------------------------------------------
@@ -252,18 +409,32 @@ async fn read_loop<R: AsyncRead + Unpin>(mut reader: R, shared: Arc<Shared>, cha
             break;
         }
 
-        match proto::read_command_message(&mut Cursor::new(&frame), proto::MAX_VERSION) {
-            Ok((seq, Command::Reply)) => shared.deliver(seq, Ok(frame)),
-            Ok((seq, Command::Error(e))) => {
-                shared.deliver(seq, Err(classify(ProtocolError::ServerError(e))));
+        // The tag and sequence number first, by hand: a body this crate cannot
+        // parse must still answer the request it belongs to, and not leave it
+        // waiting out the timeout (which then ends the connection).
+        let header = frame_header(&frame[proto::DESCRIPTOR_SIZE..]);
+        match header {
+            Some((tag, seq)) if tag == proto::CommandTag::Reply as u32 => {
+                shared.deliver(seq, Ok(frame));
             }
-            // One tick however many events: the sender holds one value.
-            Ok((_, Command::SubscribeEvent(_))) => {
-                changes.send_replace(());
+            Some((tag, seq)) if tag == proto::CommandTag::Error as u32 => {
+                let answer = match proto::read_ack_message(&mut Cursor::new(&frame)) {
+                    Err(ProtocolError::ServerError(e)) => classify(ProtocolError::ServerError(e)),
+                    _ => AudioError::Refused("the sound server reported an error this client could not read".into()),
+                };
+                shared.deliver(seq, Err(answer));
             }
             // Not something this crate asked for (a stream's own commands,
-            // say). Skipped, not fatal.
-            Ok(_) | Err(_) => {}
+            // say), or a frame with no readable header, is skipped, not
+            // fatal. An event ticks once however many arrive: the sender holds
+            // one value.
+            _ => {
+                if let Ok((_, Command::SubscribeEvent(_))) =
+                    proto::read_command_message(&mut Cursor::new(&frame), proto::MAX_VERSION)
+                {
+                    changes.send_replace(());
+                }
+            }
         }
     }
     shared.die();
@@ -337,6 +508,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<S> {
         let exchange = async {
             {
                 let mut writer = self.writer.lock().await;
+                // Checked after the wait for the lock, not before: a
+                // connection that died while this request queued must not be
+                // written to.
+                if self.is_dead() {
+                    return Err(AudioError::Unavailable);
+                }
                 guard.writing.store(true, Ordering::Relaxed);
                 if let Err(e) = writer.write_all(&bytes).await {
                     return Err(classify(ProtocolError::Io(e)));
@@ -370,27 +547,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<S> {
         let version = self.version.load(Ordering::Relaxed);
         proto::read_reply_message::<T>(&mut Cursor::new(&frame), version)
             .map(|(_, reply)| reply)
-            .map_err(classify)
+            .map_err(|e| unreadable(std::any::type_name::<T>(), e))
     }
 
     async fn ack(&self, command: &Command) -> Result<(), AudioError> {
         let frame = self.call(command).await?;
-        proto::read_ack_message(&mut Cursor::new(&frame)).map(|_| ()).map_err(classify)
+        proto::read_ack_message(&mut Cursor::new(&frame)).map(|_| ()).map_err(|e| unreadable("an acknowledgement", e))
     }
 
     /// Auth, the client's name, then the one subscription this crate needs:
     /// sinks, sources, sink inputs and the server (which carries the default
     /// device). Nothing else is subscribed, so nothing else wakes the reader.
-    pub(crate) async fn handshake(&self, client_name: &str, cookie: Vec<u8>) -> Result<(), AudioError> {
+    pub(crate) async fn handshake(&self, client_name: &str, cookie: &Cookie) -> Result<(), AudioError> {
         // An absent cookie is empty: pipewire-pulse ignores it, a real
         // PulseAudio wants it. Never logged.
         let auth = proto::AuthParams {
             version: proto::MAX_VERSION,
             supports_shm: false,
             supports_memfd: false,
-            cookie,
+            cookie: cookie.bytes(),
         };
-        let reply: proto::AuthReply = self.query(&Command::Auth(auth)).await?;
+        let reply: proto::AuthReply =
+            self.query(&Command::Auth(auth)).await.map_err(|e| cookie.explain(e))?;
         self.version.store(reply.version.min(proto::MAX_VERSION), Ordering::Relaxed);
 
         let mut props = Props::new();
@@ -419,6 +597,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Connection<S> {
                 .iter()
                 .map(|s| (text(&s.name), s.monitor_of_sink_index.is_some()))
                 .collect(),
+            // From the same reply, so a hotplug cannot fall between two reads.
+            inputs: sources.iter().filter_map(device_from_source).map(|d| d.name).collect(),
         })
     }
 
@@ -485,6 +665,9 @@ pub struct RawListing {
     pub sinks: Vec<(String, Option<String>)>,
     /// Each source's name and whether it monitors a sink.
     pub sources: Vec<(String, bool)>,
+    /// The names this crate lists as inputs, filtered from `sources`' own
+    /// reply.
+    pub inputs: Vec<String>,
 }
 
 /// The sound server over its socket. Connects lazily, and a failed connect is
@@ -522,20 +705,26 @@ impl PulseBackend {
     }
 
     async fn connect(&self) -> Result<Connection<UnixStream>, AudioError> {
-        let path = self.socket.clone().or_else(pulseaudio::socket_path_from_env);
-        let Some(path) = path else {
-            return Err(classify_connect(None, io::ErrorKind::NotFound.into()));
+        let path = match &self.socket {
+            Some(path) => path.clone(),
+            None => match locate_socket(|k| std::env::var(k).ok(), is_socket) {
+                Ok(path) => path,
+                Err(none) => {
+                    // The error a caller sees is the one for "not running";
+                    // where it looked is for whoever is asking why.
+                    tracing::debug!("{none}");
+                    return Err(classify_connect(None, io::ErrorKind::NotFound.into()));
+                }
+            },
         };
         let stream = match tokio::time::timeout(TIMEOUT, UnixStream::connect(&path)).await {
             Err(_) => return Err(AudioError::TimedOut(TIMEOUT)),
             Ok(Err(e)) => return Err(classify_connect(Some(&path), e)),
             Ok(Ok(stream)) => stream,
         };
-        let cookie = pulseaudio::cookie_path_from_env()
-            .and_then(|p| std::fs::read(p).ok())
-            .unwrap_or_default();
+        let cookie = Cookie::read(pulseaudio::cookie_path_from_env());
         let connection = Connection::new(stream, TIMEOUT);
-        connection.handshake(&self.client_name, cookie).await?;
+        connection.handshake(&self.client_name, &cookie).await?;
         Ok(connection)
     }
 
@@ -1005,6 +1194,225 @@ mod tests {
         )), serving);
         assert!(matches!(result, Err(AudioError::Gone)));
         assert!(!conn.is_dead(), "an error answer is not a dead connection");
+    }
+
+    // --- A reply this crate cannot read ----------------------------------------
+
+    /// A frame as a server would send it: descriptor, then `payload`.
+    fn raw_frame(payload: &[u8]) -> Vec<u8> {
+        let mut frame = vec![0u8; proto::DESCRIPTOR_SIZE];
+        frame[0..4].copy_from_slice(&(payload.len() as u32).to_be_bytes());
+        frame[4..8].copy_from_slice(&u32::MAX.to_be_bytes());
+        frame.extend_from_slice(payload);
+        frame
+    }
+
+    fn tagged(value: u32) -> Vec<u8> {
+        let mut out = vec![b'L'];
+        out.extend_from_slice(&value.to_be_bytes());
+        out
+    }
+
+    /// Asks `request`, answers it with `bad`, and checks that the next request
+    /// on the same connection is still served.
+    async fn bad_answer_then_a_good_one(bad: impl FnOnce(u32) -> Vec<u8>) -> AudioError {
+        let (conn, mut srv) = pair();
+        let started = std::time::Instant::now();
+        let serving = async {
+            let (seq, _) = read_request(&mut srv).await;
+            srv.write_all(&bad(seq)).await.unwrap();
+        };
+        let (result, ()) = tokio::join!(conn.query::<ServerInfo>(&Command::GetServerInfo), serving);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the request waited {:?}, which is the timeout and not an answer",
+            started.elapsed()
+        );
+        assert!(!conn.is_dead(), "one reply this crate cannot read is not a dead connection");
+
+        let serving = async {
+            let (seq, _) = read_request(&mut srv).await;
+            send_reply(&mut srv, seq, &server()).await;
+        };
+        let (next, ()) = tokio::join!(conn.query::<ServerInfo>(&Command::GetServerInfo), serving);
+        assert!(next.is_ok(), "the connection serves the next request");
+        result.expect_err("an unreadable reply is an error")
+    }
+
+    #[tokio::test]
+    async fn a_reply_whose_body_cannot_be_parsed_answers_its_request_and_keeps_the_connection() {
+        let refused = bad_answer_then_a_good_one(|seq| {
+            // A valid header (reply, this sequence number), then a tag byte no
+            // field uses.
+            let mut payload = tagged(2);
+            payload.extend(tagged(seq));
+            payload.extend([b'?', 1, 2, 3]);
+            raw_frame(&payload)
+        })
+        .await;
+        match refused {
+            AudioError::Refused(why) => assert!(why.contains("ServerInfo"), "names what was read: {why}"),
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reply_cut_short_is_a_refusal_and_not_the_server_going_away() {
+        // Header only, no body at all: reading the body hits the end of the
+        // frame, which is an `UnexpectedEof` that must not read as "not running".
+        let refused = bad_answer_then_a_good_one(|seq| {
+            let mut payload = tagged(2);
+            payload.extend(tagged(seq));
+            raw_frame(&payload)
+        })
+        .await;
+        assert!(matches!(refused, AudioError::Refused(_)), "got {refused:?}");
+    }
+
+    #[tokio::test]
+    async fn an_error_answer_with_a_code_nobody_knows_still_answers_its_request() {
+        let refused = bad_answer_then_a_good_one(|seq| {
+            let mut payload = tagged(0);
+            payload.extend(tagged(seq));
+            payload.extend(tagged(9999));
+            raw_frame(&payload)
+        })
+        .await;
+        assert!(matches!(refused, AudioError::Refused(_)), "got {refused:?}");
+    }
+
+    #[tokio::test]
+    async fn a_request_that_queued_for_the_writer_while_the_connection_died_writes_nothing() {
+        let (conn, mut srv) = pair();
+        let lock = conn.writer.lock().await;
+        let request = conn.query::<ServerInfo>(&Command::GetServerInfo);
+        let dying = async {
+            // The request is now parked on the lock; the connection ends under it.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            conn.shared.die();
+            drop(lock);
+        };
+        let (result, ()) = tokio::join!(request, dying);
+        assert!(matches!(result, Err(AudioError::Unavailable)));
+        drop(conn);
+        let mut written = Vec::new();
+        srv.read_to_end(&mut written).await.unwrap();
+        assert!(written.is_empty(), "{} bytes were written to a dead connection", written.len());
+    }
+
+    // --- Where the socket is ---------------------------------------------------
+
+    fn env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |key| vars.iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_string())
+    }
+
+    #[test]
+    fn the_socket_is_looked_for_in_the_documented_order() {
+        let vars = [
+            ("PULSE_SERVER", "unix:/srv/pulse/sock"),
+            ("PULSE_RUNTIME_PATH", "/run/pa"),
+            ("XDG_RUNTIME_DIR", "/run/user/1000"),
+        ];
+        assert_eq!(
+            socket_candidates(env(&vars)),
+            [
+                PathBuf::from("/srv/pulse/sock"),
+                PathBuf::from("/run/pa/native"),
+                PathBuf::from("/run/user/1000/pulse/native"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_remote_pulse_server_is_not_a_socket_candidate() {
+        let vars = [("PULSE_SERVER", "tcp:host:4713"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
+        assert_eq!(socket_candidates(env(&vars)), [PathBuf::from("/run/user/1000/pulse/native")]);
+    }
+
+    #[test]
+    fn a_stale_first_candidate_does_not_hide_the_second() {
+        // Upstream's `socket_path_from_env` returns `None` here.
+        let vars = [("PULSE_SERVER", "unix:/gone/native"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
+        let found = locate_socket(env(&vars), |p| p == Path::new("/run/user/1000/pulse/native"));
+        assert_eq!(found, Ok(PathBuf::from("/run/user/1000/pulse/native")));
+    }
+
+    #[test]
+    fn the_first_candidate_that_is_a_socket_wins() {
+        let vars = [("PULSE_RUNTIME_PATH", "/run/pa"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
+        let found = locate_socket(env(&vars), |_| true);
+        assert_eq!(found, Ok(PathBuf::from("/run/pa/native")));
+    }
+
+    #[test]
+    fn no_socket_anywhere_lists_every_place_that_was_tried() {
+        let vars = [("PULSE_SERVER", "unix:/gone/native"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
+        let none = locate_socket(env(&vars), |_| false).unwrap_err();
+        let message = none.to_string();
+        assert!(message.contains("/gone/native") && message.contains("/run/user/1000/pulse/native"), "{message}");
+        let nothing = locate_socket(env(&[]), |_| true).unwrap_err();
+        assert!(nothing.to_string().contains("XDG_RUNTIME_DIR"), "{nothing}");
+    }
+
+    #[test]
+    fn a_directory_or_a_plain_file_is_not_a_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!is_socket(dir.path()));
+        let file = dir.path().join("native");
+        std::fs::write(&file, b"").unwrap();
+        assert!(!is_socket(&file));
+        let bound = dir.path().join("real");
+        let _listener = std::os::unix::net::UnixListener::bind(&bound).unwrap();
+        assert!(is_socket(&bound));
+    }
+
+    // --- The cookie ------------------------------------------------------------
+
+    #[test]
+    fn no_cookie_file_is_no_cookie_and_nothing_to_explain() {
+        assert!(matches!(Cookie::read(None), Cookie::Absent));
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(Cookie::read(Some(dir.path().join("cookie"))), Cookie::Absent));
+        let refusal = Cookie::Absent.explain(AudioError::Refused("server error: AccessDenied".into()));
+        assert!(matches!(&refusal, AudioError::Refused(m) if !m.contains("cookie")), "{refusal:?}");
+    }
+
+    #[test]
+    fn a_cookie_of_the_right_size_is_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cookie");
+        std::fs::write(&path, [7u8; COOKIE_LEN]).unwrap();
+        let cookie = Cookie::read(Some(path));
+        assert_eq!(cookie.bytes(), vec![7u8; COOKIE_LEN]);
+        assert!(!format!("{cookie:?}").contains('7'), "Debug never shows the bytes");
+    }
+
+    #[test]
+    fn a_cookie_of_the_wrong_size_is_unusable_and_a_refusal_says_so_without_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cookie");
+        std::fs::write(&path, b"hunter2-not-a-cookie").unwrap();
+        let cookie = Cookie::read(Some(path.clone()));
+        assert!(cookie.bytes().is_empty(), "a wrong-sized cookie is not sent");
+        let refusal = cookie.explain(AudioError::Refused("server error: AccessDenied".into())).to_string();
+        assert!(refusal.contains("wrong size") && refusal.contains(&path.display().to_string()), "{refusal}");
+        assert!(!refusal.contains("hunter2") && !refusal.contains("20"), "no bytes, no length: {refusal}");
+        assert!(!format!("{cookie:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn a_cookie_that_is_a_directory_is_unusable_not_absent() {
+        let dir = tempfile::tempdir().unwrap();
+        let cookie = Cookie::read(Some(dir.path().to_path_buf()));
+        assert!(matches!(cookie, Cookie::Unusable { .. }), "{cookie:?}");
+        let refusal = cookie.explain(AudioError::Refused("server error: AccessDenied".into())).to_string();
+        assert!(refusal.contains("could not be read"), "{refusal}");
+    }
+
+    #[test]
+    fn an_unusable_cookie_never_turns_another_kind_of_failure_into_a_refusal() {
+        let cookie = Cookie::Unusable { path: "/x".into(), reason: "could not be read".into() };
+        assert!(matches!(cookie.explain(AudioError::Unavailable), AudioError::Unavailable));
     }
 
     // --- The backend ---------------------------------------------------------

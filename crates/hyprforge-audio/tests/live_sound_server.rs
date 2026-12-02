@@ -92,12 +92,14 @@ async fn every_output_has_a_monitor_and_none_is_listed_as_an_input() {
         let listed = raw.sources.iter().find(|(name, _)| name == monitor);
         assert!(matches!(listed, Some((_, true))), "an output's monitor is not a monitor source in the raw list");
     }
-    let snap = backend.snapshot().await.expect("snapshot after a listing that worked");
+    // `raw.inputs` came from the same reply as `raw.sources`: asking for a
+    // snapshot as well would be a second read, and a headset plugged in
+    // between the two would fail this test for nothing.
     let monitors: Vec<_> = raw.sources.iter().filter(|(_, m)| *m).map(|(n, _)| n).collect();
-    for input in &snap.inputs {
-        assert!(!monitors.contains(&&input.name), "a monitor was listed as an input");
+    for input in &raw.inputs {
+        assert!(!monitors.contains(&input), "a monitor was listed as an input");
     }
-    assert_eq!(snap.inputs.len(), raw.sources.iter().filter(|(_, m)| !*m).count());
+    assert_eq!(raw.inputs.len(), raw.sources.iter().filter(|(_, m)| !*m).count());
 }
 
 /// `wpctl` speaks PipeWire's own protocol, not this one, so agreeing with it
@@ -124,8 +126,19 @@ async fn the_default_outputs_percent_is_what_wpctl_reports() {
         }
     };
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    let theirs = wpctl_percent(&text).unwrap_or_else(|| panic!("unrecognised wpctl output: {text:?}"));
-    assert!((ours - theirs).abs() <= 1, "this crate reads {ours}%, wpctl reads {theirs}%");
+    if let Err(why) = agrees_with_wpctl(ours, &text) {
+        panic!("{why}");
+    }
+}
+
+/// Whether this crate's percent and `wpctl`'s output agree, within one.
+fn agrees_with_wpctl(ours: i32, wpctl_output: &str) -> Result<(), String> {
+    let theirs = wpctl_percent(wpctl_output).ok_or_else(|| format!("unrecognised wpctl output: {wpctl_output:?}"))?;
+    if (ours - theirs).abs() <= 1 {
+        Ok(())
+    } else {
+        Err(format!("this crate reads {ours}%, wpctl reads {theirs}%"))
+    }
 }
 
 /// `Volume: 0.76` or `Volume: 0.76 [MUTED]`, as a percent.
@@ -139,6 +152,21 @@ fn the_wpctl_reading_is_parsed_the_way_the_comparison_assumes() {
     assert_eq!(wpctl_percent("Volume: 0.76\n"), Some(76));
     assert_eq!(wpctl_percent("Volume: 0.10 [MUTED]\n"), Some(10));
     assert_eq!(wpctl_percent("nonsense"), None);
+}
+
+/// The instrument checked against a known input: `wpctl get-volume` printed
+/// this for the analog output at 76% on this machine, 2026-12-01. A comparison
+/// that cannot say no would pass whatever this crate read.
+#[test]
+fn the_wpctl_comparison_can_fail_against_a_wrong_expectation() {
+    let sample = "Volume: 0.76\n";
+    assert_eq!(agrees_with_wpctl(76, sample), Ok(()));
+    assert_eq!(agrees_with_wpctl(75, sample), Ok(()), "within one is agreement");
+    // 44 is what reading the cubic scale as linear would give: the mistake
+    // this test exists to catch.
+    assert!(agrees_with_wpctl(44, sample).is_err());
+    assert!(agrees_with_wpctl(78, sample).is_err());
+    assert!(agrees_with_wpctl(76, "nonsense").is_err());
 }
 
 #[tokio::test]
@@ -182,7 +210,11 @@ fn setting_a_volume_or_default_is_deliberately_not_exercised_by_this_file() {
     let source = include_str!("live_sound_server.rs");
     for setter in ["set_volume(", "set_muted(", "set_default("] {
         // Spelled so this line does not match itself.
-        let calls = source.matches(&format!(".{setter}")).count();
-        assert_eq!(calls, 0, "{setter} is called from the live tier");
+        // Both call forms: a method call, and a path call through the trait
+        // (which the first would miss).
+        for form in [".", "::"] {
+            let calls = source.matches(&format!("{form}{setter}")).count();
+            assert_eq!(calls, 0, "{setter} is called from the live tier");
+        }
     }
 }
