@@ -116,6 +116,47 @@ pub mod mock {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
+    /// Real answers from a real logind, for tests that must not be built
+    /// from memory of what the bus returns.
+    pub mod fixtures {
+        use crate::types::InhibitorInfo;
+
+        /// `busctl call org.freedesktop.login1 /org/freedesktop/login1
+        /// org.freedesktop.login1.Manager ListInhibitors`, read on
+        /// 2026-12-01 (what, who, why, mode, uid, pid). All six are
+        /// `delay`; none is `block` and none names `idle`.
+        pub const LIST_INHIBITORS_2026_12_01: [(&str, &str, &str, &str, u32, u32); 6] = [
+            ("sleep", "NetworkManager", "NetworkManager needs to turn off networks", "delay", 0, 755),
+            ("sleep", "claude-desktop", "Application cleanup before suspend", "delay", 1000, 46915),
+            ("sleep", "UPower", "Pause device polling", "delay", 0, 2592),
+            ("shutdown", "Google Chrome", "Saving browser state", "delay", 1000, 3424),
+            (
+                "sleep",
+                "hypridle",
+                "Hypridle wants to delay sleep until it's before_sleep handling is done.",
+                "delay",
+                1000,
+                2237,
+            ),
+            ("sleep", "Realtime Kit", "Demote realtime scheduling and stop canary.", "delay", 0, 1102),
+        ];
+
+        /// [`LIST_INHIBITORS_2026_12_01`] as `list_inhibitors` returns it.
+        pub fn list_inhibitors_2026_12_01() -> Vec<InhibitorInfo> {
+            LIST_INHIBITORS_2026_12_01
+                .iter()
+                .map(|&(what, who, why, mode, uid, pid)| InhibitorInfo {
+                    what: what.into(),
+                    who: who.into(),
+                    why: why.into(),
+                    mode: mode.into(),
+                    uid,
+                    pid,
+                })
+                .collect()
+        }
+    }
+
     /// A logind that does what the test says.
     #[derive(Default)]
     pub struct MockBackend {

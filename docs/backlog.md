@@ -96,6 +96,16 @@ someone watching the screen. Ranked by what each one unblocks.
   Proof is closing it both ways (last tab, titlebar ×) repeatedly with a
   drag done first, then `coredumpctl list hyprforge-files` showing
   nothing new, and the window still closing at once. *Added 2026-10-17.*
+- [chore] **The keep-awake list tells the truth now; merge it.** Only a
+  program really holding the machine awake is listed: a logind inhibitor
+  in `block` mode on `idle` or `sleep` (`InhibitorInfo::keeps_awake`).
+  The six on this machine only delay sleep and are no longer named. The
+  library, the tray's menu and tooltip, and Settings' Power page, written
+  and reviewed 2026-12-01 on local `forge/sleep-wins` branches (here, in
+  `crates/hyprforge-tray` and in `crates/hyprforge-settings`), pushed
+  nowhere. Both components need `--next`. It is pass 1 of eleven in
+  `.forge/specs/sleep-wins.md`; the rest are under Engineering.
+  *Added 2026-12-01.*
 - [check] **The login screen's power menu is written; try it, then
   merge.** A ⏻ on the greeter opens Reboot and Shut down, only what
   logind allows without a prompt (`hyprforge_power::MachineBackend`,
@@ -210,8 +220,13 @@ Open work Claude can do unattended. Nothing here blocks a release.
   do ... Then a long hold would shutdown"); nothing handles the lid; the
   keyboard-backlight rule targets an Apple device. hypridle stays, behind
   a simpler interface. The work, smallest first, is being specified in
-  `.forge/specs/sleep-wins.md`. Hibernation is last and riskiest: this
-  machine has 60 GB of memory and 4 GB of swap. *Added 2026-12-01.*
+  `.forge/specs/sleep-wins.md` (pass 1, the honest keep-awake list, is
+  written). One correction to the first reading: the four rules that
+  ignore a request to stay awake are in the user's own `idle.toml`, set
+  by Settings' "Even while something is blocking idle" switch, not
+  added by the generator; pass 2 is a repair with undo. Hibernation is
+  last and riskiest: this machine has 60 GB of memory and 4 GB of swap.
+  *Added 2026-12-01.*
 - [feature] **State pop-ups: volume, brightness and every other change.**
   The user, 2026-12-01: "those volume and birghtness popups would be
   amzing! any other state change popups would be soo nice too". One

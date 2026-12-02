@@ -151,6 +151,24 @@ async fn a_test_run_is_never_mistaken_for_a_login_screen() {
     }
 }
 
+/// `InhibitorInfo::keeps_awake` relies on logind's vocabulary of modes:
+/// `block`, `block-weak` (since systemd 257) and `delay`. If a fourth ever
+/// appears, it has to be decided on, not silently treated as "not keeping
+/// anything awake".
+#[tokio::test]
+#[ignore = "live (systemd-logind): changes nothing"]
+async fn every_inhibitor_logind_lists_is_either_block_or_delay() {
+    let Some(backend) = backend().await else { return };
+    match backend.list_inhibitors().await {
+        Ok(inhibitors) => {
+            for i in &inhibitors {
+                assert!(matches!(i.mode.as_str(), "block" | "block-weak" | "delay"), "{} holds a lock in mode {:?}", i.who, i.mode);
+            }
+        }
+        Err(e) => eprintln!("{SKIP_MARKER} logind would not list inhibitors ({e})"),
+    }
+}
+
 /// `Inhibit` itself is never called in this file — see the module-level
 /// doc comment for why holding a real, system-wide lock is not a risk
 /// worth taking in an unattended test. This test only pins that the

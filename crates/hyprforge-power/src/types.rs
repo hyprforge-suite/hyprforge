@@ -104,6 +104,30 @@ pub struct InhibitorInfo {
     pub pid: u32,
 }
 
+impl InhibitorInfo {
+    /// Whether this lock really keeps the screen on or the machine up:
+    /// mode `block`, and `what` names `idle` or `sleep` as a whole
+    /// colon-separated word.
+    ///
+    /// A `delay` lock never counts. logind's own words for it
+    /// (`logind.rs`): "`delay` only postpones it briefly for cleanup" —
+    /// a few seconds of someone saving state before the machine sleeps
+    /// anyway. It also never reaches hypridle, which reads logind's
+    /// `BlockInhibited` and so sees `block` locks only. Words are matched
+    /// whole, so `sleeping` is not `sleep`.
+    ///
+    /// `block-weak` (logind, systemd 257 and later) does not count
+    /// either, on purpose. hypridle reads only `BlockInhibited`, so a
+    /// weak lock on `idle` never keeps the screen on; and logind does not
+    /// enforce a weak lock against its owner's own or a privileged
+    /// request, so on a one-user machine it does not stop that user's
+    /// suspend. A `block` on `handle-lid-switch` alone is not counted
+    /// either, though it does stop a lid close from suspending.
+    pub fn keeps_awake(&self) -> bool {
+        self.mode == "block" && self.what.split(':').any(|word| word == "idle" || word == "sleep")
+    }
+}
+
 /// What went wrong, in terms a screen can show without saying "check the
 /// logs" (vision pillar #3).
 ///
@@ -670,5 +694,36 @@ mod tests {
         assert!(matches!(MachineError::from(InhibitError::Unavailable), MachineError::Unavailable));
         assert!(matches!(MachineError::from(InhibitError::TimedOut(d)), MachineError::TimedOut(x) if x == d));
         assert!(matches!(MachineError::from(InhibitError::Refused("no".into())), MachineError::Refused(m) if m == "no"));
+    }
+
+    fn lock(what: &str, mode: &str) -> InhibitorInfo {
+        InhibitorInfo { what: what.into(), who: "x".into(), why: "x".into(), mode: mode.into(), uid: 1000, pid: 1 }
+    }
+
+    #[test]
+    fn a_delay_inhibitor_never_keeps_anything_awake() {
+        for row in crate::backend::mock::fixtures::list_inhibitors_2026_12_01() {
+            assert!(!row.keeps_awake(), "{} only delays", row.who);
+        }
+        assert!(!lock("sleep:idle", "delay").keeps_awake());
+    }
+
+    #[test]
+    fn a_block_on_idle_or_sleep_keeps_awake_and_one_on_shutdown_or_a_key_does_not() {
+        for what in ["idle", "sleep", "sleep:idle"] {
+            assert!(lock(what, "block").keeps_awake(), "{what}");
+        }
+        for what in ["shutdown", "handle-power-key", "handle-hibernate-key"] {
+            assert!(!lock(what, "block").keeps_awake(), "{what}");
+        }
+        assert!(!lock("idle", "block-weak").keeps_awake());
+        assert!(!lock("sleep", "block-weak").keeps_awake());
+    }
+
+    #[test]
+    fn what_is_matched_word_by_word() {
+        assert!(lock("handle-lid-switch:sleep", "block").keeps_awake());
+        assert!(!lock("sleeping", "block").keeps_awake());
+        assert!(!lock("", "block").keeps_awake());
     }
 }

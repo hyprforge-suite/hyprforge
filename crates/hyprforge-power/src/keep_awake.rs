@@ -71,10 +71,17 @@ pub fn is_on(inhibitors: &[InhibitorInfo], uid: u32) -> bool {
     inhibitors.iter().any(|i| i.who == HOLDER_WHO && i.uid == uid)
 }
 
-/// Inhibitors that are not this user's keep awake — what a screen lists
-/// under "also keeping this machine awake".
+/// Inhibitors that are not this user's keep awake and that really keep
+/// the machine awake — what a screen lists under "also keeping this
+/// machine awake". A `delay` lock (NetworkManager's, a browser's, even
+/// hypridle's own) only postpones sleep for a few seconds and is never
+/// listed; see [`InhibitorInfo::keeps_awake`].
 pub fn others(inhibitors: Vec<InhibitorInfo>, uid: u32) -> Vec<InhibitorInfo> {
-    inhibitors.into_iter().filter(|i| !(i.who == HOLDER_WHO && i.uid == uid)).collect()
+    inhibitors
+        .into_iter()
+        .filter(|i| !(i.who == HOLDER_WHO && i.uid == uid))
+        .filter(InhibitorInfo::keeps_awake)
+        .collect()
 }
 
 /// How a holder is started: in a transient systemd scope of its own when
@@ -305,5 +312,27 @@ mod tests {
         let rest = others(list, 1000);
         assert_eq!(rest.len(), 1);
         assert_eq!(rest[0].who, "hypridle");
+    }
+
+    #[test]
+    fn this_machines_inhibitors_on_2026_12_01_list_nobody_as_keeping_it_awake() {
+        let list = crate::backend::mock::fixtures::list_inhibitors_2026_12_01();
+        assert_eq!(list.len(), 6);
+        assert!(others(list, 1000).is_empty());
+    }
+
+    #[test]
+    fn keep_awakes_own_holder_is_not_another_program_keeping_it_awake() {
+        let list = vec![inhibitor(HOLDER_WHO, 1000, 10)];
+        assert!(others(list, 1000).is_empty());
+    }
+
+    #[test]
+    fn a_real_block_is_listed_beside_the_delays() {
+        let mut list = crate::backend::mock::fixtures::list_inhibitors_2026_12_01();
+        list.push(inhibitor("mpv", 1000, 99));
+        let rest = others(list, 1000);
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].who, "mpv");
     }
 }
