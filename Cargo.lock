@@ -2737,6 +2737,7 @@ dependencies = [
  "hyprforge-windowrules",
  "iced",
  "iced_runtime",
+ "iced_test",
  "iced_tiny_skia",
  "image",
  "serde",
