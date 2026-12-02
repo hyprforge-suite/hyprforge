@@ -101,18 +101,26 @@ pub fn token_field<'a, Message: Clone + 'a>(
     scale: FontScale,
 ) -> Container<'a, Message> {
     let ring_side = scale.apply(SEARCH_RING_BASE);
-    let ring = container(iced::widget::Space::new())
-        .width(Length::Fixed(ring_side))
-        .height(Length::Fixed(ring_side))
-        .style(move |_t: &iced::Theme| container::Style {
-            border: iced::Border {
-                // Half the side: a circle, not a rounded square.
-                radius: (ring_side / 2.0).into(),
-                width: 1.5,
-                color: theme::text_dim(),
-            },
-            ..container::Style::default()
-        });
+    // Compact's is a ring and always was — Files' path search draws it so,
+    // by design, and its tests and pictures have it. Comfortable draws the
+    // magnifier the approved pictures show.
+    let ring: iced::Element<'a, Message> = if density::active() == density::Density::Comfortable {
+        crate::glyph::mark(crate::glyph::Mark::Search, scale.apply(16.0), theme::text_dim())
+    } else {
+        container(iced::widget::Space::new())
+            .width(Length::Fixed(ring_side))
+            .height(Length::Fixed(ring_side))
+            .style(move |_t: &iced::Theme| container::Style {
+                border: iced::Border {
+                    // Half the side: a circle, not a rounded square.
+                    radius: (ring_side / 2.0).into(),
+                    width: 1.5,
+                    color: theme::text_dim(),
+                },
+                ..container::Style::default()
+            })
+            .into()
+    };
 
     let placeholder = if tokens.is_empty() { placeholder } else { "" };
     let mut input = text_input(placeholder, value)

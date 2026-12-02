@@ -344,7 +344,16 @@ where
         // Room on the right for the chevron drawn over it below.
         padding.right = scale.apply(12.0 + 10.0 + 8.0);
     }
-    let mut list = pick_list(options, selected, on_select)
+    // What is *shown* is cut to fit; what is chosen and sent is not. Each
+    // option travels with the words to draw for it, and the words are
+    // what `pick_list` asks `ToString` for; the message is built from the
+    // value that travelled alongside.
+    let face_width = (wide - padding.left - padding.right).max(0.0);
+    let size = scale.apply(density::VALUE_TEXT_BASE);
+    let face = |value: &T| Face::new(value.clone(), comfortable.then_some(face_width), size);
+    let faces: Vec<Face<T>> = options.borrow().iter().map(&face).collect();
+    let chosen: Option<Face<T>> = selected.map(|v| face(v.borrow()));
+    let mut list = pick_list(faces, chosen, move |picked: Face<T>| on_select(picked.value))
         .width(Length::Fixed(wide))
         .padding(padding)
         .text_size(scale.apply(density::VALUE_TEXT_BASE))
@@ -394,6 +403,142 @@ pub fn field_pair<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let short = Length::Fixed(density::control_width(ControlWidth::S, scale));
     row![first.width(short), second.width(short)].spacing(scale.apply(12.0)).into()
+}
+
+/// An option with the words to show for it.
+///
+/// Equal when the *values* are: the elided words are only a face, and two
+/// options that happen to be cut the same way are still two options.
+#[derive(Clone)]
+struct Face<T> {
+    value: T,
+    shown: String,
+}
+
+impl<T: ToString> Face<T> {
+    /// `fit`: the width the words must fit in, or `None` to show them whole.
+    fn new(value: T, fit: Option<f32>, size: f32) -> Self {
+        let whole = value.to_string();
+        let shown = match fit {
+            Some(width) => elide(&whole, width, size),
+            None => whole,
+        };
+        Self { value, shown }
+    }
+}
+
+impl<T: PartialEq> PartialEq for Face<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<T> std::fmt::Display for Face<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.shown)
+    }
+}
+
+/// How many faces are remembered. A few thousand covers every list this
+/// suite draws (a font family list is several hundred) and bounds the map
+/// when the scale or the list keeps changing: full, it is emptied and
+/// refills with what is on screen.
+const FACE_CACHE_MAX: usize = 4096;
+
+thread_local! {
+    /// `(value, room, size)` to the words shown for it. iced rebuilds the
+    /// view on every message, and every dropdown with it; shaping each
+    /// option again for text that has not changed is hundreds of shapings a
+    /// keystroke on a page with a font list.
+    static FACES: std::cell::RefCell<std::collections::HashMap<(String, u32, u32), String>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+    /// Shapings done on this thread, for the test that says a second build
+    /// does none.
+    #[cfg(test)]
+    static SHAPINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// [`elide_uncached`], remembered. An option is shaped when it first
+/// appears and not again until the cache is emptied.
+fn elide(value: &str, width: f32, size: f32) -> String {
+    let key = (value.to_string(), width.to_bits(), size.to_bits());
+    if let Some(hit) = FACES.with(|faces| faces.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let shown = elide_uncached(value, width, size);
+    FACES.with(|faces| {
+        let mut faces = faces.borrow_mut();
+        if faces.len() >= FACE_CACHE_MAX {
+            faces.clear();
+        }
+        faces.insert(key, shown.clone());
+    });
+    shown
+}
+
+/// `value` cut to fit `width` at `size`, with an ellipsis where it was cut.
+///
+/// A path keeps its **end** — the file name is the part that says which
+/// file it is — and loses the start: `…/Wallpapers/night-4k.png`. Anything
+/// else keeps its start and loses the end. Measured with the same shaper
+/// `clamped_text` uses, so the words and the width agree.
+///
+/// Caveat: it measures in `Font::default()`, and `pick_list` draws in the
+/// renderer's default font. Those are the same font today; the day an app
+/// sets `default_font`, the words would be cut for the wrong font's width.
+fn elide_uncached(value: &str, width: f32, size: f32) -> String {
+    use iced::advanced::graphics::text::Paragraph as Shaped;
+    use iced::advanced::text::{self, Paragraph, Text};
+    use iced::widget::text::{LineHeight, Shaping, Wrapping};
+    use unicode_segmentation::UnicodeSegmentation;
+    let measure = |s: &str| {
+        #[cfg(test)]
+        SHAPINGS.with(|n| n.set(n.get() + 1));
+        Shaped::with_text(Text {
+            content: s,
+            bounds: iced::Size::new(f32::INFINITY, f32::INFINITY),
+            size: Pixels(size),
+            line_height: LineHeight::default(),
+            font: iced::Font::default(),
+            align_x: text::Alignment::Left,
+            align_y: iced::alignment::Vertical::Top,
+            shaping: Shaping::Advanced,
+            wrapping: Wrapping::None,
+        })
+        .min_bounds()
+        .width
+    };
+    if measure(value) <= width {
+        return value.to_string();
+    }
+    let cuts: Vec<usize> = value.grapheme_indices(true).map(|(at, _)| at).collect();
+    if value.contains('/') {
+        // The longest end that fits behind an ellipsis: binary search for
+        // the earliest start whose "…end" still fits.
+        let (mut lo, mut hi) = (0usize, cuts.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if measure(&format!("…{}", &value[cuts[mid]..])) <= width {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        return match cuts.get(lo) {
+            Some(at) => format!("…{}", &value[*at..]),
+            None => "…".to_string(),
+        };
+    }
+    let (mut lo, mut hi) = (0usize, cuts.len());
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2;
+        if measure(&format!("{}…", value[..cuts[mid]].trim_end())) <= width {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    format!("{}…", value[..cuts.get(lo).copied().unwrap_or(0)].trim_end())
 }
 
 /// A text field, one [`density::control_height`] tall and a fixed
@@ -1049,5 +1194,149 @@ mod tests {
             let edge = |control: Element<'static, ()>| rightmost_ink_x(&ink(setting_row(1, "Label", None, control, scale), 400, 70)).expect("the rig drew nothing");
             assert!((edge(pair()) - edge(a_dropdown("5 minutes", ControlWidth::M))).abs() <= 1.0);
         });
+    }
+
+    const LONG_PATH: &str = "/home/voldemort/Pictures/Wallpapers/Horcrux Hunt/night-sky-over-malfoy-manor-final.png";
+
+    /// A path keeps the end that names the file, and nothing it shows is
+    /// wider than the room it has; anything else keeps its start.
+    #[test]
+    fn a_long_paths_face_keeps_its_file_name_and_fits() {
+        let room = 240.0 - 12.0 - 30.0;
+        let face = elide(LONG_PATH, room, 14.0);
+        assert!(face.starts_with('…'), "{face}");
+        assert!(face.ends_with("final.png"), "{face}");
+        assert!(face.len() < LONG_PATH.len());
+        // Fits: measured by drawing the words alone in a field that wide.
+        let mut words: Element<'static, ()> = iced::widget::text(face.clone()).size(14.0).wrapping(iced::widget::text::Wrapping::None).into();
+        assert!(size_of_width(&mut words) <= room + 0.5, "{face} is wider than {room}");
+        // A value that fits is left exactly as it is, and a name keeps its start.
+        assert_eq!(elide("5 minutes", room, 14.0), "5 minutes");
+        let name = elide("Show everything that is currently running on this machine right now please", room, 14.0);
+        assert!(name.starts_with("Show everything") && name.ends_with('…'), "{name}");
+    }
+
+    fn size_of_width(element: &mut Element<'static, ()>) -> f32 {
+        measure(element, 10_000.0).width
+    }
+
+    /// Drawn: a value too long for the control is shown as its face.
+    #[test]
+    fn a_comfortable_dropdowns_long_value_is_drawn_as_its_elided_face() {
+        comfortable(|| {
+            let scale = FontScale::default();
+            let drawn = |value: &str| {
+                let element: Element<'static, ()> = dropdown(vec![value.to_string()], Some(value.to_string()), |_| (), ControlWidth::M, scale);
+                ink(element, 300, 60)
+            };
+            // A long value is drawn as its elided face, exactly: the same
+            // pixels as a dropdown whose value *is* that face. Without the
+            // eliding the list only clips the words at its padding, with no
+            // ellipsis and the file name gone.
+            let face = elide(LONG_PATH, 240.0 - 12.0 - 30.0, 14.0);
+            assert_ne!(face, LONG_PATH);
+            assert!(drawn(LONG_PATH).data() == drawn(&face).data(), "the long value is not drawn as its elided face");
+            // And that is not nothing: it differs from an empty value.
+            assert!(drawn(LONG_PATH).data() != drawn("").data());
+        });
+    }
+
+    /// What is chosen is the value and not its face: pressing an option
+    /// whose words were cut sends the whole of it.
+    #[test]
+    fn choosing_an_elided_option_sends_the_whole_value() {
+        use iced::mouse::{Button, Event as M};
+        comfortable(|| {
+            let paths = vec!["/short.png".to_string(), LONG_PATH.to_string()];
+            let element: Element<'static, String> =
+                dropdown(paths, Some("/short.png".to_string()), |chosen: String| chosen, ControlWidth::M, FontScale::default());
+            let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(400.0, 300.0), element);
+            let click = |sim: &mut iced_test::Simulator<'_, String>, at: iced::Point| {
+                sim.point_at(at);
+                let _ = sim.simulate([
+                    iced::Event::Mouse(M::CursorMoved { position: at }),
+                    iced::Event::Mouse(M::ButtonPressed(Button::Left)),
+                    iced::Event::Mouse(M::ButtonReleased(Button::Left)),
+                ]);
+            };
+            click(&mut sim, iced::Point::new(60.0, 18.0));
+            click(&mut sim, iced::Point::new(60.0, 36.0 + 36.0 + 18.0));
+            let chosen: Vec<String> = sim.into_messages().collect();
+            assert_eq!(chosen, vec![LONG_PATH.to_string()]);
+        });
+    }
+
+    /// Compact's search field has always led with a ring (Files' path
+    /// search); Comfortable leads with the magnifier, whose handle reaches
+    /// below and right of where a ring of that size ends.
+    #[test]
+    fn a_comfortable_search_field_leads_with_a_magnifier_and_a_compact_one_with_a_ring() {
+        let handle_ink = |density| {
+            with(density, || {
+                let field: Element<'static, ()> = search_field("", "", |_| (), None, None, FontScale::default()).width(Length::Fixed(200.0)).into();
+                let p = ink(field, 220, 60);
+                let w = p.width() as usize;
+                let mut lit = 0;
+                // The lower-right of where the glyph is: x 18..24, y 22..28.
+                for y in (22.0 * SCALE) as usize..(28.0 * SCALE) as usize {
+                    for x in (18.0 * SCALE) as usize..(24.0 * SCALE) as usize {
+                        let px = &p.data()[(y * w + x) * 4..][..4];
+                        if px[0] as u32 + px[1] as u32 + px[2] as u32 > 330 {
+                            lit += 1;
+                        }
+                    }
+                }
+                lit
+            })
+        };
+        assert!(handle_ink(Density::Comfortable) > 0, "no magnifier handle");
+        assert_eq!(handle_ink(Density::Compact), 0, "Compact's ring has a handle");
+    }
+
+    /// The sidebar toggle in Comfortable is an outline: the inside of its
+    /// left pane is the page's colour, where Compact's filled half-panel
+    /// is the text colour all through.
+    #[test]
+    fn a_comfortable_sidebar_toggle_is_an_outline_in_a_36_square() {
+        let scale = FontScale::default();
+        comfortable(|| {
+            let mut toggle: Element<'static, ()> = super::super::sidebar_toggle(false, (), scale);
+            let size = measure(&mut toggle, 100.0);
+            assert_eq!((size.width, size.height), (36.0, 36.0));
+            let pixels = ink(super::super::sidebar_toggle(false, (), scale), 60, 60);
+            let w = pixels.width() as usize;
+            let at = |x: f32, y: f32| pixels.data()[(((y * SCALE) as usize) * w + (x * SCALE) as usize) * 4..][..3].to_vec();
+            assert_eq!(at(12.5, 18.0), vec![0, 0, 0], "the panel is filled");
+            assert!(ink_box(&pixels).is_some(), "the rig drew nothing");
+        });
+    }
+
+    /// iced rebuilds the view on every message: the second build of the same
+    /// dropdown must shape nothing, however many options it has — a font
+    /// list is several hundred.
+    #[test]
+    fn building_the_same_dropdown_twice_shapes_nothing_the_second_time() {
+        comfortable(|| {
+            let many: Vec<String> =
+                (0..300).map(|i| format!("/home/voldemort/Pictures/Wallpapers/Horcrux Hunt/night-sky-{i}-over-malfoy-manor.png")).collect();
+            let build = || dropdown(many.clone(), Some(many[7].clone()), |_: String| (), ControlWidth::M, FontScale::default());
+            SHAPINGS.with(|n| n.set(0));
+            let _first: Element<'static, ()> = build();
+            let first = SHAPINGS.with(|n| n.get());
+            assert!(first >= 300, "the first build shaped {first} times for 300 options");
+            let _second: Element<'static, ()> = build();
+            assert_eq!(SHAPINGS.with(|n| n.get()), first, "the second build shaped again");
+        });
+    }
+
+    /// A changing list or scale cannot grow the memory without end.
+    #[test]
+    fn the_face_cache_stays_within_its_bound() {
+        for i in 0..(FACE_CACHE_MAX + 500) {
+            let _ = elide(&format!("distinct value number {i}"), 200.0, 14.0);
+        }
+        let held = FACES.with(|faces| faces.borrow().len());
+        assert!(held <= FACE_CACHE_MAX, "{held} faces held");
+        assert!(held > 0);
     }
 }

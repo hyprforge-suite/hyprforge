@@ -15,7 +15,7 @@ use iced::{window, Color, Element, Length, Rectangle, Size};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 const COLUMN_WIDTH: f32 = 680.0;
-const COLUMN_HEIGHT: f32 = 1900.0;
+const COLUMN_HEIGHT: f32 = 1980.0;
 
 /// One density's column: every control, each in its row.
 fn column_of(density: Density) -> Element<'static, ()> {
@@ -25,6 +25,19 @@ fn column_of(density: Density) -> Element<'static, ()> {
         setting_row(1, "Dropdown", None, dropdown(words.to_vec(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale), scale),
         setting_row(1, "Dropdown, long option", None, dropdown(words.to_vec(), Some("Show the power menu".to_string()), |_| (), ControlWidth::M, scale), scale),
         setting_row(1, "Dropdown, nothing chosen", None, dropdown_saying(words.to_vec(), None::<String>, "Choose…", |_| (), ControlWidth::M, scale), scale),
+        setting_row(
+            1,
+            "Dropdown, a long path",
+            None,
+            dropdown(
+                vec!["/home/voldemort/Pictures/Wallpapers/Horcrux Hunt/night-sky-over-malfoy-manor-final.png".to_string()],
+                Some("/home/voldemort/Pictures/Wallpapers/Horcrux Hunt/night-sky-over-malfoy-manor-final.png".to_string()),
+                |_| (),
+                ControlWidth::M,
+                scale,
+            ),
+            scale,
+        ),
         setting_row(1, "Text field", None, text_field("Name", "Home-5G", ControlWidth::M, scale).on_input(|_| ()), scale),
         setting_row(1, "Number field", None, text_field("Port", "22", ControlWidth::S, scale).on_input(|_| ()), scale),
         setting_row(1, "Command field", None, text_field("Command", "kitty --single-instance", ControlWidth::L, scale).on_input(|_| ()), scale),

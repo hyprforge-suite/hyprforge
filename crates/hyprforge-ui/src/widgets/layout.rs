@@ -100,10 +100,19 @@ pub fn setting_list<'a, Message: 'a>(
             let scale = FontScale(theme::active().font_scale);
             let mut list = column![].width(Length::Fill);
             for (at, row) in rows.into_iter().enumerate() {
+                // The line is drawn *inside* the row's own height, over
+                // its top pixel, and not as a pixel of its own between two
+                // rows: the design's pitch is 64, and a hairline between
+                // rows made it 65. A row's content is centred in its 64, so
+                // nothing is under the line.
                 if at > 0 {
-                    list = list.push(hairline(density::row_gutter(scale)));
+                    list = list.push(iced::widget::stack![
+                        row,
+                        container(hairline(density::row_gutter(scale))).width(Length::Fill).align_top(Length::Fill),
+                    ]);
+                } else {
+                    list = list.push(row);
                 }
-                list = list.push(row);
             }
             list
         }
@@ -765,8 +774,8 @@ mod tests {
     fn a_comfortable_list_has_hairlines_between_rows_and_no_stripes() {
         density::testing::with(Density::Comfortable, || {
             let mut list: Element<'_, ()> = setting_list([empty_row(0), empty_row(1), empty_row(2)]).into();
-            // Three 64px rows and two 1px hairlines: no gap besides.
-            assert_eq!(measure(&mut list, 400.0).height, 3.0 * 64.0 + 2.0);
+            // Three 64px rows: the hairlines are drawn inside them.
+            assert_eq!(measure(&mut list, 400.0).height, 3.0 * 64.0);
             let pixels = ink(list, 400, 220);
             let w = pixels.width() as usize;
             let pixel = |x: f32, y: f32| {
@@ -774,7 +783,7 @@ mod tests {
                 pixels.data()[i..i + 3].to_vec()
             };
             // The middle of each row, clear of its label and its control.
-            assert_eq!(pixel(200.0, 32.0), pixel(200.0, 32.0 + 65.0), "row 0 and row 1 share a background");
+            assert_eq!(pixel(200.0, 32.0), pixel(200.0, 32.0 + 64.0), "row 0 and row 1 share a background");
             assert_eq!(pixel(200.0, 32.0), vec![0, 0, 0], "and it is the page's, not a stripe");
             // The hairline between them is drawn, and indented by the
             // gutter: nothing at the left edge, ink past it.
@@ -783,6 +792,28 @@ mod tests {
             assert_eq!(pixel(4.0, line_y), vec![0, 0, 0], "starting at the gutter, 4 before the label, not the edge");
             // And none above the first row.
             assert_eq!(pixel(200.0, 0.5), vec![0, 0, 0]);
+        });
+    }
+
+    /// The design's pitch is 64 from one row to the next, at every scale:
+    /// the line between them is inside the row and takes no room.
+    #[test]
+    fn the_row_pitch_in_a_comfortable_list_is_exactly_the_row_height() {
+        density::testing::with(Density::Comfortable, || {
+            for s in [1.0f32, 1.25, 1.6] {
+                let scale = FontScale(s);
+                let rows = |n: usize| -> f32 {
+                    let rows: Vec<Element<'static, ()>> = (0..n)
+                        .map(|_| setting_row(1, "Label", None, Space::new().width(Length::Fixed(10.0)), scale))
+                        .collect();
+                    let mut list: Element<'static, ()> = setting_list(rows).into();
+                    measure(&mut list, 400.0).height
+                };
+                let pitch = rows(4) - rows(3);
+                assert!((pitch - 64.0 * s).abs() < 0.01, "the pitch is {pitch} at {s}");
+                let mut links: Element<'static, ()> = setting_list((0..3).map(|_| LinkRow::new("Label", (), scale).into())).into();
+                assert!((measure(&mut links, 400.0).height - 3.0 * 64.0 * s).abs() < 0.01, "link rows too");
+            }
         });
     }
 

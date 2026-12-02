@@ -891,6 +891,9 @@ pub enum Mark {
     /// Three arcs and a dot: the Connections group. (`Page::Network` is
     /// the Network page's own smaller mark, and `signal` is a strength.)
     Wifi,
+    /// A rounded rectangle with a line a third in: the sidebar's show/hide
+    /// control in Comfortable, an outline where Compact's is a filled panel.
+    Panel,
 }
 
 /// A drawn [`Mark`], `side` square, stroked in `color`.
@@ -984,6 +987,11 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for MarkGlyph {
                 b.move_to(at(12.0, 18.6));
                 b.line_to(at(12.01, 18.6));
             }
+            Mark::Panel => {
+                b.rounded_rectangle(at(3.5, 5.0), iced::Size::new(17.0 * unit, 14.0 * unit), (2.0 * unit).into());
+                b.move_to(at(9.5, 5.0));
+                b.line_to(at(9.5, 19.0));
+            }
             Mark::Search => {
                 b.circle(at(10.5, 10.5), 6.0 * unit);
                 b.move_to(at(15.0, 15.0));
@@ -1029,7 +1037,7 @@ mod tests {
     #[test]
     fn every_new_mark_draws_and_uses_only_its_colour() {
         use crate::widgets::testing::ink;
-        for kind in [Mark::Check, Mark::Home, Mark::Person, Mark::Moon, Mark::Search, Mark::Power, Mark::Desktop, Mark::Wifi] {
+        for kind in [Mark::Check, Mark::Home, Mark::Person, Mark::Moon, Mark::Search, Mark::Power, Mark::Desktop, Mark::Wifi, Mark::Panel] {
             // Pure red on black: anything with green or blue in it is
             // another colour. (The rig's pixels are BGRA.)
             let pixels = ink(mark::<()>(kind, 24.0, iced::Color::from_rgb(1.0, 0.0, 0.0)), 24, 24);

@@ -282,7 +282,15 @@ fn rail_item<'a, Message: Clone + 'a>(item: NavItem<'a, Message>, side: f32, sca
 /// user, and the first to take it from here.
 pub fn sidebar_toggle<'a, Message: Clone + 'a>(shown: bool, on_press: Message, scale: FontScale) -> Element<'a, Message> {
     let side = density::glyph_button(scale);
-    button(container(crate::glyph::sidebar(side, theme::text())).center_x(Length::Fill).center_y(Length::Fill))
+    // Comfortable: the pictures' outlined panel, 18 in the 36 square, in
+    // the dim colour. Compact keeps the filled half-panel Files, Media and
+    // the process manager draw.
+    let glyph: Element<'a, Message> = if density::active() == Density::Comfortable {
+        crate::glyph::mark(crate::glyph::Mark::Panel, scale.apply(18.0), theme::text_dim())
+    } else {
+        crate::glyph::sidebar(side, theme::text())
+    };
+    button(container(glyph).center_x(Length::Fill).center_y(Length::Fill))
         .width(Length::Fixed(side))
         .height(Length::Fixed(side))
         .padding(0)

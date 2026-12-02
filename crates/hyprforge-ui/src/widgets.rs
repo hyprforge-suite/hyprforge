@@ -113,13 +113,17 @@ pub fn section<'a, Message: 'a>(
         // The same heading every restyled page uses over its groups, so a
         // page still built from cards reads as the same app.
         section_label(title.as_ref(), scale),
-        container(content.into())
-            .padding(spacing::MD)
-            .width(Length::Fill)
-            .style(card_style)
+        section_card(content)
     ]
     .spacing(spacing::SM)
     .into()
+}
+
+/// [`section`]'s frame with no label over it: the raised card and its
+/// padding around `content`, for a block that needs the look and not the
+/// heading.
+pub fn section_card<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content.into()).padding(spacing::MD).width(Length::Fill).style(card_style).into()
 }
 
 /// A thin separator between list rows inside a card — the visual grammar
