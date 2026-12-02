@@ -32,29 +32,20 @@ Started and not finished — so a second agent, or the next session, sees
 what is already in hand before it starts the same thing. Say what is
 left, and move an item back to its section if it stops.
 
-- [feature] **Settings for everyday users, not Linux hackers.** The user,
-  2026-11-08: "less linux hacker vibe and more everyday end user vibe".
-  Done 2026-11-09 (Settings `next`): config names, provenance chips and
-  every Writes block behind one Advanced → Show config names switch
-  (`src/prefs.rs`); Reset only on a written value that is not the
-  default; no "live" badge, a Desktop sidebar group, "Search settings";
-  Keybinds and Window rules rows are what they do (bind labels with
-  their argument, rules in words via `rule_summary`) with Edit/Delete on
-  hover, the on/off switch in the editor, and rules reordered by drag;
-  plain catalog labels and choice names; rare Keyboard options under
-  More. Left: the pages not yet walked with the user (Displays, Power,
-  Network, Bluetooth, Default apps, Animations, Idle, Session, Advanced's
-  own options, Appearance, Tray, Set up); bright accent toggles and
-  warning paragraphs. Window rules finished 2026-11-13 (Settings
-  a4ad1fa on `next`, `MimeDb::app_for_window` b210c16): apps by their
-  installed names, every effect in words. *Added 2026-11-08.*
-  *Started 2026-11-09.*
-
 ## Needs you
 
 Things only the user can do — an account, a password, a decision, or
 someone watching the screen. Ranked by what each one unblocks.
 
+- [feature] **Settings for everyday users: the pages not yet walked
+  together.** The user, 2026-11-08: "less linux hacker vibe and more
+  everyday end user vibe". Keybinds, Window rules, config names behind
+  Advanced → Show config names, plain catalog labels and the sidebar are
+  done (Settings `next`). Left, and each needs the user looking at the
+  page: Displays, Power, Network, Bluetooth, Default apps, Animations,
+  Idle, Session, Advanced's own options, Appearance, Tray, Set up; and
+  the bright accent toggles and warning paragraphs. Stopped 2026-11-13,
+  moved here from Working on 2026-12-01. *Added 2026-11-08.*
 - [check] **Switch the pressure icon on once.** Settings → Tray → Pressure
   (tray 623b3b0, Settings on `next`). It should show calm, and change
   only when something waits — the trigger wake has been tested by hand,
@@ -286,77 +277,3 @@ Parked on purpose — written down so they are not lost, not scheduled.
 
 Landed items, each with what closed it, kept for two weeks and then
 pruned — git history has the rest.
-
-- **Settings' sidebar collapses to icons**: the header's sidebar button
-  swaps it for `hyprforge_ui::widgets::nav_rail` (ed69929), names on
-  hover and a badge as a dot, remembered in `settings-app.toml` (Settings
-  fbf1ca0 on `next`). Not done: collapsing by itself on a narrow window —
-  left out until someone wants it. *Added 2026-11-13.* *Done 2026-11-13.*
-- **Pixel tests for the video and 3D panes**: `hyprforge-viewer/tests/
-  film_pixels.rs` draws a four-colour frame through the film shader and
-  reads each quadrant back; `model_pixels.rs` draws a cube and checks the
-  backdrop is the theme's colour exactly and the middle is the model. Both
-  through `iced_test` on wgpu — the GPU here, and llvmpipe with no Vulkan
-  driver at all (`WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`); CI installs
-  lavapipe (`mesa-vulkan-drivers`). Each made to fail once on purpose;
-  with no adapter they print HYPRFORGE-SKIP. *Added 2026-10-12.*
-  *Done 2026-11-09.*
-- **`hf check` timed against what it replaced**: only `check.sh`'s tier 1
-  could be timed — it had no fast mode, and its tier 2 changed the live
-  session, which is now forbidden. Warm, 2026-11-09: check.sh's tier-1
-  commands (clippy, rustdoc, `cargo test --workspace`, notif) 41 s;
-  `hf check --fast` 58–62 s, of which nextest's tests are 24 s (`cargo
-  test`'s were 38 s). The difference was newer checks, mostly test
-  classification at 18 s — ~30 `nextest list` calls each asking cargo
-  whether the build was current. Listing from build metadata described
-  once per run took it to 2.6 s (same counts; made to fail once on
-  purpose). *Added 2026-10-11.* *Done 2026-11-09.*
-- **`hf hyprland up --for-lock`**: always a fresh disposable instance, and it
-  prints the exact `hyprforge-lock --display …` command; `hf hyprland
-  unlock` clears a crashed lock on that instance only. Docs, CLAUDE.md and
-  the skill point at it; `nested.sh` stays for the lock's own repository,
-  which has no `tools/hf`. Not yet run: it needs a terminal, so its first
-  use is the user's. *Added 2026-10-11.* *Done 2026-11-09.*
-- **A Keyboard screen for the suite's own bindings**: Settings' App
-  shortcuts page (Settings `next`) lists Files' and Media's actions as each
-  installed app describes them (`--list-keys`, `hyprforge_keys::listing`;
-  Files and Media on `next`), and writes one `[keys]` line at a time
-  through `hyprforge_keys::edit`. Not tried by hand yet: Change → a real
-  key press, and the app picking the new key up when it next opens.
-  *Added 2026-10-11.* *Done 2026-11-09.*
-- **Waking from idle leaves the screen dim**: Settings' Idle page now
-  warns on a listener that saves a backlight after an earlier one has
-  already changed it, and offers "Don't save it again", which drops only
-  that save flag (`idle::Settings::second_saves` and
-  `without_second_save` in `hyprforge-ecosystem`; Settings on `next`).
-  A warning, not an `invalid()` entry — `invalid()` is also `generate`'s
-  filter and would have dropped the screen-off listener. On the way:
-  Settings' render tool drew every Desktop page as Wallpaper; it now
-  calls `open_tabs`. *Added 2026-11-08.* *Done 2026-11-09.*
-- **The look following Hyprland, checked on every host**: Settings and
-  Files draw `root`, `sidebar`, `card` and the selection fill as the theme
-  says (sampled, off by one at most; the translucent row stripe is two
-  levels lighter under `iced_wgpu`, invisible). The lock and greeter
-  copies were two months stale because the installed Settings predated
-  `republish_if_stale`; after the user's reinstall both were rewritten,
-  and the lock screen (`PREVIEW_THEME=… cargo run -p hyprforge-authui
-  --example render`) draws `foreground` and the accent exactly. procman's
-  over-time tabs at half width had landed the same day the item was
-  written (procman `ce87474`, on `next`) and still hold, rendered at
-  770x930. Settings' render tool: Settings `c7b97aa`, on `next`.
-  *Added 2026-10-18.* *Done 2026-11-08.*
-- **The hardening sweep, committed and landed**: 84 files written
-  2026-10-18 to 10-22 — symlink-safe writes and opens, archive and mesh
-  budgets, escaping in every config writer, bounded subprocess groups,
-  a private clipboard history, CI actions pinned by commit — as 28
-  library commits (b6d11b8..3570463). displayd, lock, notif and polkit
-  pushed to `main` and pinned; clipboard, files, media, procman and
-  settings pushed to `next` for the release. *Added 2026-11-07.*
-  *Done 2026-11-07.*
-- **The greeter's look follows a hand-edited border**: Settings refreshes
-  the greeter's export as it starts, as it did the lock screen's, when
-  the config is the user's own `~/.config` or the export directory was
-  named on purpose — so an isolated test run still cannot restyle the
-  login screen (Settings c36a9ca, on `next`). Both copies catch up when
-  Settings next opens, not the moment the file is edited.
-  *Added 2026-11-07.* *Done 2026-11-07.*
