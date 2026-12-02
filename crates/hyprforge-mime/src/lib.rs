@@ -555,7 +555,7 @@ mod tests {
             "[Desktop Entry]\nName=CopyQ\nExec=sh\n",
         )
         .unwrap();
-        // An X11 program whose windows are `Bambu Studio`, not the entry's name.
+        // An X11 program whose windows are `bambu-studio`, not the entry's file name.
         fs::write(
             apps.join("BambuStudio.desktop"),
             "[Desktop Entry]\nName=Bambu Studio\nExec=sh\nStartupWMClass=bambu-studio\n",
