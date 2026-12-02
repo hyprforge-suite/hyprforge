@@ -238,6 +238,19 @@ Open work Claude can do unattended. Nothing here blocks a release.
   watcher live in a new power service, not the tray — which changes
   where passes 3 and 5 of the spec put them. Open: what a tap of the
   power button does at the lock screen. *Added 2026-12-01.*
+- [feature] **Performance while a game runs, and back afterwards.** The
+  user, 2026-12-01: "In that new power daemon can we have it auto swithc
+  to performance when a game is starting or running and revert after?"
+  power-profiles-daemon has exactly this: `HoldProfile` takes
+  "performance" with a reason and gives it back on `ReleaseProfile` or
+  when the holder goes away, so a crash of ours cannot leave the machine
+  in the wrong profile; checked on this machine, which offers all three
+  profiles. `hyprforge-power` speaks to that service already but not to
+  those two calls. The open part is knowing a game: Steam's and Lutris's
+  launches, Wine and Proton, a window that says its content is a game,
+  a controller in use — and answering GameMode's own D-Bus name, so a
+  game that asks for it gets ours. It goes in the new power service with
+  the low-battery warning. *Added 2026-12-01.*
 - [feature] **State pop-ups: volume, brightness and every other change.**
   The user, 2026-12-01: "those volume and birghtness popups would be
   amzing! any other state change popups would be soo nice too". One
