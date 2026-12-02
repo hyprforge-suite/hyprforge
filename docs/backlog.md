@@ -80,12 +80,17 @@ left, and move an item back to its section if it stops.
   replace the page, Home and group pages say what each place is, and a
   page with changes waiting has a dot. Sleep and hibernate and Battery
   and power are the first two pages drawn fresh
-  (`.forge/specs/settings-c.md`, passes L1-L4, S1-S6, P1, P2). Left of
-  that spec: S7 (the narrow window), W1 and P3 (battery health and the
-  24-hour chart), L5-L7, T1 (the tray's icon). Left of the overhaul: the
-  other twenty-two pages are old bodies in the new frame, each to be
-  redone section by section; the lid, power-button and timer rows wait
-  for the power service. It must not be released before the user has
+  (`.forge/specs/settings-c.md`: every pass but L7, which is held for
+  the user — Apply drawn in the text colour). That includes the narrow
+  window, battery health and the 24-hour chart (`hyprforge-power`
+  gained `health` and `history`, additively), and the tray's keep-awake
+  icon opening Sleep and hibernate (tray `forge/sleep-wins`). Left of
+  the overhaul: the other twenty-two pages are old bodies in the new
+  frame, each to be redone section by section; the lid, power-button
+  and timer rows wait for the power service. The next section,
+  Connections, is designed and waiting for approval
+  (`.forge/settings/design-connections.json`, `mock-connections.html`);
+  nothing is built from it. It must not be released before the user has
   looked: renders in `.forge/renders/` and on the decisions page.
   Feeding it: `.forge/specs/settings-staged.md` (nothing applies
   instantly; what waits for Apply settled, all eight as suggested) and `.forge/specs/sleep-hibernate.md` (what
@@ -99,10 +104,11 @@ someone watching the screen. Ranked by what each one unblocks.
 
 - [check] **Look at the rebuilt Settings.** Design C is the real app on
   `forge/settings-c` now, drawn with made-up data on the decisions
-  page's "Built overnight" tab, with nine questions beside it (where a
+  page's "Built overnight" tab, with twelve questions beside it (where a
   sub-page's link sits; Home waiting up to 1.5s for its rows; "Privacy"
-  as a title; where `idle` opens; and wording). Everything after it —
-  the other twenty-two pages — follows what is said there. Run it for
+  as a title; where `idle` opens; section labels' weight; and wording),
+  and the Connections design on its own tab with eight more. Everything
+  after it — the other twenty-two pages — follows what is said there. Run it for
   real with an isolated config (`install-locally` skill) before it is
   landed. *Added 2026-12-02.*
 - [feature] **Settings for everyday users: the pages not yet walked
