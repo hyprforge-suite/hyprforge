@@ -323,6 +323,105 @@ pub enum ProfileError {
     Refused(String),
 }
 
+/// Something logind can do to the whole machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MachineAction {
+    Suspend,
+    Hibernate,
+    Reboot,
+    PowerOff,
+}
+
+impl MachineAction {
+    pub const ALL: [MachineAction; 4] = [
+        MachineAction::Suspend,
+        MachineAction::Hibernate,
+        MachineAction::Reboot,
+        MachineAction::PowerOff,
+    ];
+
+    /// The logind method that asks whether this caller may: `"CanReboot"`.
+    pub fn can_method(self) -> &'static str {
+        match self {
+            MachineAction::Suspend => "CanSuspend",
+            MachineAction::Hibernate => "CanHibernate",
+            MachineAction::Reboot => "CanReboot",
+            MachineAction::PowerOff => "CanPowerOff",
+        }
+    }
+
+    /// The logind method that does it: `"Reboot"`. Always called with
+    /// `interactive = false`, because nobody at a lock or login screen can
+    /// answer a polkit prompt.
+    pub fn method(self) -> &'static str {
+        match self {
+            MachineAction::Suspend => "Suspend",
+            MachineAction::Hibernate => "Hibernate",
+            MachineAction::Reboot => "Reboot",
+            MachineAction::PowerOff => "PowerOff",
+        }
+    }
+}
+
+/// logind's answer to a `Can*` call, as `org.freedesktop.login1(5)` lists
+/// them (systemd 262): seven words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Permission {
+    Yes,
+    No,
+    Challenge,
+    /// `"na"`: the machine cannot do this at all.
+    NotAvailable,
+    Inhibited,
+    InhibitorBlocked,
+    ChallengeInhibitorBlocked,
+    /// A word this crate has not seen documented. Never offered.
+    Unrecognised(String),
+}
+
+impl Permission {
+    pub fn parse(answer: &str) -> Permission {
+        match answer {
+            "yes" => Permission::Yes,
+            "no" => Permission::No,
+            "challenge" => Permission::Challenge,
+            "na" => Permission::NotAvailable,
+            "inhibited" => Permission::Inhibited,
+            "inhibitor-blocked" => Permission::InhibitorBlocked,
+            "challenge-inhibitor-blocked" => Permission::ChallengeInhibitorBlocked,
+            other => Permission::Unrecognised(other.to_string()),
+        }
+    }
+
+    /// Whether the action can be taken with nobody answering a prompt.
+    /// `Yes` only: that is the only answer a lock or login screen can use.
+    pub fn without_a_prompt(&self) -> bool {
+        matches!(self, Permission::Yes)
+    }
+}
+
+/// The same three-way split as [`InhibitError`], worded for the machine
+/// rather than for sleep inhibition.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum MachineError {
+    #[error("systemd-logind isn't answering.")]
+    Unavailable,
+    #[error("systemd-logind didn't answer within {0:?}.")]
+    TimedOut(Duration),
+    #[error("{0}")]
+    Refused(String),
+}
+
+impl From<InhibitError> for MachineError {
+    fn from(e: InhibitError) -> Self {
+        match e {
+            InhibitError::Unavailable => MachineError::Unavailable,
+            InhibitError::TimedOut(d) => MachineError::TimedOut(d),
+            InhibitError::Refused(m) => MachineError::Refused(m),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,5 +621,54 @@ mod tests {
     fn an_unrecognised_profile_reported_by_the_daemon_names_the_profile_it_could_not_parse() {
         let message = ProfileError::UnknownProfile("turbo".to_string()).to_string();
         assert!(message.contains("turbo"));
+    }
+
+    // --- MachineAction / Permission -------------------------------------
+
+    /// The seven words of org.freedesktop.login1(5), systemd 262.
+    const DOCUMENTED: [&str; 7] = [
+        "na",
+        "yes",
+        "no",
+        "challenge",
+        "inhibited",
+        "inhibitor-blocked",
+        "challenge-inhibitor-blocked",
+    ];
+
+    #[test]
+    fn only_yes_is_taken_without_a_prompt() {
+        for word in DOCUMENTED {
+            assert_eq!(Permission::parse(word).without_a_prompt(), word == "yes", "{word}");
+        }
+    }
+
+    #[test]
+    fn every_answer_logind_documents_is_recognised_and_an_unknown_one_is_never_offered() {
+        for word in DOCUMENTED {
+            assert!(!matches!(Permission::parse(word), Permission::Unrecognised(_)), "{word}");
+        }
+        let maybe = Permission::parse("maybe");
+        assert_eq!(maybe, Permission::Unrecognised("maybe".to_string()));
+        assert!(!maybe.without_a_prompt());
+    }
+
+    #[test]
+    fn each_action_asks_and_acts_with_logind_s_own_verb() {
+        for action in MachineAction::ALL {
+            assert_eq!(action.can_method(), format!("Can{}", action.method()));
+        }
+        assert_eq!(MachineAction::Reboot.method(), "Reboot");
+        assert_eq!(MachineAction::PowerOff.method(), "PowerOff");
+        assert_eq!(MachineAction::Suspend.method(), "Suspend");
+        assert_eq!(MachineAction::Hibernate.method(), "Hibernate");
+    }
+
+    #[test]
+    fn a_machine_error_keeps_the_kind_of_failure_it_came_from() {
+        let d = Duration::from_secs(5);
+        assert!(matches!(MachineError::from(InhibitError::Unavailable), MachineError::Unavailable));
+        assert!(matches!(MachineError::from(InhibitError::TimedOut(d)), MachineError::TimedOut(x) if x == d));
+        assert!(matches!(MachineError::from(InhibitError::Refused("no".into())), MachineError::Refused(m) if m == "no"));
     }
 }

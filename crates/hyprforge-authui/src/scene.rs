@@ -195,6 +195,153 @@ pub struct PowerMenu {
     pub selected: usize,
 }
 
+/// A key, as the power menu reads it. Each host translates its own
+/// keyboard into this: xkb on the lock, iced on the greeter.
+///
+/// `Text` is what the press *produced*, never the logical key: the menu's
+/// letters are matched against what was typed, so Caps Lock behaves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MenuKey<'a> {
+    Tab,
+    Escape,
+    Up,
+    Down,
+    Enter,
+    Text(&'a str),
+    Other,
+}
+
+/// `Text` is what was typed, so it is rendered as a count and never as the
+/// characters — the rendering `Debug for State` and `Secret` use, and the
+/// reason this is not a derive.
+impl std::fmt::Debug for MenuKey<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MenuKey::Tab => f.write_str("Tab"),
+            MenuKey::Escape => f.write_str("Escape"),
+            MenuKey::Up => f.write_str("Up"),
+            MenuKey::Down => f.write_str("Down"),
+            MenuKey::Enter => f.write_str("Enter"),
+            MenuKey::Text(text) => f
+                .debug_tuple("Text")
+                .field(&hyprforge_secret::chars(text.chars().count()))
+                .finish(),
+            MenuKey::Other => f.write_str("Other"),
+        }
+    }
+}
+
+/// What the power menu did with a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuOutcome {
+    /// The menu is closed and this key does not open it: the host gives it
+    /// to the conversation.
+    NotForTheMenu,
+    /// Opened, closed, moved, or swallowed. Nothing else happens.
+    Handled,
+    /// Carry this out. Only ever an action that is currently offered.
+    Act(PowerAction),
+}
+
+/// The ⏻ and its menu: what logind offered and whether the menu is open.
+///
+/// One copy of the rules both hosts follow, so the greeter and the lock
+/// cannot disagree about them: an action takes two deliberate inputs (open
+/// the menu, then choose a row), an empty menu never opens, and while it is
+/// open nothing typed reaches the password behind it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PowerControl {
+    offered: Vec<PowerAction>,
+    menu: Option<PowerMenu>,
+}
+
+impl PowerControl {
+    /// logind's latest answer. An open menu is rebuilt from it with the
+    /// highlight clamped, so it never points at a row that has gone; an
+    /// empty answer closes the menu.
+    pub fn offer(&mut self, actions: Vec<PowerAction>) {
+        self.offered = actions;
+        if self.offered.is_empty() {
+            self.menu = None;
+        } else if let Some(menu) = &mut self.menu {
+            menu.actions = self.offered.clone();
+            menu.selected = menu.selected.min(menu.actions.len() - 1);
+        }
+    }
+
+    pub fn offered(&self) -> &[PowerAction] {
+        &self.offered
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// The ⏻ clicked: opens the menu, or closes it if open. Never opens an
+    /// empty one — the button is not drawn then, so this is the door that
+    /// must hold if a click arrives anyway.
+    pub fn toggle(&mut self) {
+        self.menu = match self.menu {
+            Some(_) => None,
+            None if self.offered.is_empty() => None,
+            None => Some(PowerMenu { actions: self.offered.clone(), selected: 0 }),
+        };
+    }
+
+    /// Open: Escape and Tab close, Up and Down move with wrap-around, Enter
+    /// acts on the highlighted row, a letter acts on its row, anything else
+    /// is swallowed. Closed: Tab opens it if something is offered, and
+    /// everything else is not the menu's.
+    pub fn key(&mut self, key: MenuKey<'_>) -> MenuOutcome {
+        let Some(menu) = &mut self.menu else {
+            if key == MenuKey::Tab && !self.offered.is_empty() {
+                self.toggle();
+                return MenuOutcome::Handled;
+            }
+            return MenuOutcome::NotForTheMenu;
+        };
+        let chosen = match key {
+            MenuKey::Escape | MenuKey::Tab => {
+                self.menu = None;
+                return MenuOutcome::Handled;
+            }
+            MenuKey::Up | MenuKey::Down => {
+                let step = if key == MenuKey::Up { -1 } else { 1 };
+                let rows = menu.actions.len().max(1) as isize;
+                menu.selected = (menu.selected as isize + step).rem_euclid(rows) as usize;
+                return MenuOutcome::Handled;
+            }
+            MenuKey::Enter => menu.actions.get(menu.selected).copied(),
+            MenuKey::Text(text) => power_action_for_key(menu, text),
+            MenuKey::Other => None,
+        };
+        match chosen.and_then(|action| self.choose(action)) {
+            Some(action) => MenuOutcome::Act(action),
+            None => MenuOutcome::Handled,
+        }
+    }
+
+    /// A row clicked. `Some` only if `action` is offered right now — the
+    /// answer may have changed since the row was drawn. Closes the menu.
+    pub fn choose(&mut self, action: PowerAction) -> Option<PowerAction> {
+        if !self.offered.contains(&action) {
+            return None;
+        }
+        self.menu = None;
+        Some(action)
+    }
+
+    /// What [`Scene::power`] wants: `None` when nothing is offered, so no
+    /// button is drawn.
+    pub fn scene(&self) -> Option<Option<&PowerMenu>> {
+        if self.offered.is_empty() {
+            None
+        } else {
+            Some(self.menu.as_ref())
+        }
+    }
+}
+
 /// Something the person asked the screen to do with the pointer.
 ///
 /// The only messages the screen sends. None of them authenticates; the
@@ -243,8 +390,9 @@ pub struct Scene<'a> {
     pub fingerprint: &'a Fingerprint,
     pub media: Option<&'a Media>,
     pub notifications: &'a [NotificationCount],
-    /// `None`: this host offers no power button at all (the greeter).
-    /// `Some(None)`: a button, menu closed. `Some(Some(menu))`: open.
+    /// `None`: this host offers no power button (nothing is offered: logind
+    /// has not said, or said no to everything). `Some(None)`: a button,
+    /// menu closed. `Some(Some(menu))`: open.
     pub power: Option<Option<&'a PowerMenu>>,
     /// A picture for the avatar. `None` draws the initial instead.
     pub avatar: Option<&'a std::path::Path>,
@@ -567,5 +715,129 @@ mod tests {
         assert_eq!(display_name("apost"), "Apost");
         assert_eq!(display_name("émile"), "Émile");
         assert_eq!(display_name(""), "");
+    }
+
+    // --- PowerControl ----------------------------------------------------
+
+    fn offering(actions: &[PowerAction]) -> PowerControl {
+        let mut control = PowerControl::default();
+        control.offer(actions.to_vec());
+        control
+    }
+
+    const BOTH: [PowerAction; 2] = [PowerAction::Reboot, PowerAction::PowerOff];
+
+    #[test]
+    fn the_menu_only_opens_when_logind_has_offered_something() {
+        let mut control = PowerControl::default();
+        control.toggle();
+        assert!(!control.is_open());
+        assert_eq!(control.key(MenuKey::Tab), MenuOutcome::NotForTheMenu);
+        assert!(!control.is_open());
+        assert_eq!(control.scene(), None);
+    }
+
+    #[test]
+    fn a_power_action_takes_two_deliberate_inputs_never_one() {
+        let mut control = offering(&BOTH);
+        for key in [
+            MenuKey::Enter,
+            MenuKey::Escape,
+            MenuKey::Up,
+            MenuKey::Text("r"),
+            MenuKey::Text("p"),
+            MenuKey::Other,
+        ] {
+            assert_eq!(control.key(key), MenuOutcome::NotForTheMenu, "{key:?}");
+            assert!(!control.is_open(), "{key:?}");
+        }
+        assert_eq!(control.key(MenuKey::Tab), MenuOutcome::Handled);
+        assert!(control.is_open());
+        assert_eq!(control.key(MenuKey::Text("p")), MenuOutcome::Act(PowerAction::PowerOff));
+    }
+
+    #[test]
+    fn nothing_typed_while_the_menu_is_open_reaches_the_password() {
+        let mut control = offering(&BOTH);
+        control.toggle();
+        for key in [MenuKey::Text("a"), MenuKey::Text(" "), MenuKey::Text("rp"), MenuKey::Other] {
+            assert_eq!(control.key(key), MenuOutcome::Handled, "{key:?}");
+            assert!(control.is_open(), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn a_letter_for_a_row_that_is_not_offered_is_swallowed_not_acted_on() {
+        let mut control = offering(&BOTH);
+        control.toggle();
+        // Suspend is not on this menu, so `s` is just a swallowed key.
+        assert_eq!(control.key(MenuKey::Text("s")), MenuOutcome::Handled);
+    }
+
+    #[test]
+    fn a_click_on_a_row_logind_no_longer_offers_does_nothing() {
+        let mut control = offering(&BOTH);
+        control.toggle();
+        control.offer(vec![PowerAction::Reboot]);
+        assert_eq!(control.choose(PowerAction::PowerOff), None);
+        assert!(control.is_open(), "a refused click leaves the menu where it was");
+    }
+
+    #[test]
+    fn a_new_answer_rebuilds_an_open_menu_and_an_empty_one_closes_it() {
+        let mut control = offering(&BOTH);
+        control.toggle();
+        control.key(MenuKey::Down);
+        assert_eq!(control.scene().unwrap().unwrap().selected, 1);
+
+        control.offer(vec![PowerAction::Reboot]);
+        let menu = control.scene().unwrap().unwrap();
+        assert_eq!(menu.selected, 0);
+        assert_eq!(menu.actions, vec![PowerAction::Reboot]);
+
+        control.offer(vec![]);
+        assert!(!control.is_open());
+        assert_eq!(control.scene(), None);
+    }
+
+    #[test]
+    fn escape_and_tab_close_the_menu_and_the_arrows_wrap() {
+        let mut control = offering(&BOTH);
+        for closer in [MenuKey::Escape, MenuKey::Tab] {
+            control.toggle();
+            assert_eq!(control.key(closer), MenuOutcome::Handled);
+            assert!(!control.is_open());
+        }
+        control.toggle();
+        let selected = |c: &PowerControl| c.scene().unwrap().unwrap().selected;
+        control.key(MenuKey::Up);
+        assert_eq!(selected(&control), 1);
+        control.key(MenuKey::Down);
+        assert_eq!(selected(&control), 0);
+    }
+
+    #[test]
+    fn enter_chooses_the_highlighted_row_and_closes_the_menu() {
+        let mut control = offering(&BOTH);
+        control.toggle();
+        control.key(MenuKey::Down);
+        assert_eq!(control.key(MenuKey::Enter), MenuOutcome::Act(PowerAction::PowerOff));
+        assert!(!control.is_open());
+    }
+
+    #[test]
+    fn a_stray_enter_with_the_menu_closed_is_the_conversation_s() {
+        let mut control = offering(&BOTH);
+        assert_eq!(control.key(MenuKey::Enter), MenuOutcome::NotForTheMenu);
+    }
+
+    #[test]
+    fn a_key_that_was_typed_is_never_written_out_by_debug() {
+        let rendered = format!("{:?}", MenuKey::Text("hunter2-distinct"));
+        assert!(!rendered.contains("hunter2"), "typed text reached a debug dump: {rendered}");
+        assert!(rendered.contains("<16 chars>"), "{rendered}");
+        // The keys that are not characters still say which they are.
+        assert_eq!(format!("{:?}", MenuKey::Tab), "Tab");
+        assert_eq!(format!("{:?}", MenuKey::Other), "Other");
     }
 }

@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 readme = "README.md"
-description = "Keep-awake inhibitors, battery state and power profiles over systemd-logind, UPower and power-profiles-daemon, each behind its own backend trait with a mock"
+description = "Keep-awake inhibitors, restarting and shutting down, battery state and power profiles over systemd-logind, UPower and power-profiles-daemon, each behind its own backend trait with a mock"
 
 [dependencies]
 # systemd-logind is already a daemon, so this crate is a client and not a
@@ -28,8 +28,8 @@ hyprforge-process.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 
 [features]
-# Exposes `backend::mock::MockBackend` outside `#[cfg(test)]`, so another
-# crate's own tests (the tray's "keep awake" item, wired up separately)
+# Exposes `backend::mock::MockBackend` and `MockMachine` outside
+# `#[cfg(test)]`, so another crate's own tests (the tray's "keep awake" item, wired up separately)
 # can drive an `InhibitBackend` without a real D-Bus connection.
 mock = []
 

@@ -18,7 +18,8 @@
 //! backend itself going away.
 
 use crate::types::{
-    BatteryError, BatteryInfo, InhibitError, InhibitorInfo, PowerProfile, ProfileError, WhatSet,
+    BatteryError, BatteryInfo, InhibitError, InhibitorInfo, MachineAction, MachineError,
+    Permission, PowerProfile, ProfileError, WhatSet,
 };
 
 #[async_trait::async_trait]
@@ -83,6 +84,26 @@ pub trait PowerProfilesBackend: Send + Sync {
     async fn set_active_profile(&self, profile: PowerProfile) -> Result<(), ProfileError>;
 }
 
+/// The boundary between this crate's logic and logind's power verbs:
+/// restarting, shutting down, suspending, hibernating.
+///
+/// Its own trait, not methods on [`InhibitBackend`]: a lock or login screen
+/// asks only this, and has no use for holding a file descriptor.
+#[async_trait::async_trait]
+pub trait MachineBackend: Send + Sync {
+    /// Whether this caller may take `action` — logind's own answer, kept
+    /// as one of its seven words.
+    async fn can(&self, action: MachineAction) -> Result<Permission, MachineError>;
+
+    /// Asks logind to do it, `interactive = false`. The one call no test
+    /// may make against the real logind.
+    async fn perform(&self, action: MachineAction) -> Result<(), MachineError>;
+
+    /// Our own session's `Class` ("user", "greeter", "lock-screen", ...),
+    /// via `GetSession("auto")`, falling back to `GetSessionByPID(own pid)`.
+    async fn session_class(&self) -> Result<String, MachineError>;
+}
+
 // The settings/tray code that drives the "keep awake" toggle is generic
 // over `InhibitBackend` so its own tests can use this instead of a real
 // D-Bus connection. That means the mock has to compile as ordinary
@@ -92,6 +113,7 @@ pub trait PowerProfilesBackend: Send + Sync {
 #[cfg(any(test, feature = "mock"))]
 pub mod mock {
     use super::*;
+    use std::collections::HashMap;
     use std::sync::Mutex;
 
     /// A logind that does what the test says.
@@ -153,6 +175,59 @@ pub mod mock {
         async fn list_inhibitors(&self) -> Result<Vec<InhibitorInfo>, InhibitError> {
             self.guard()?;
             Ok(self.others.lock().unwrap().clone())
+        }
+    }
+
+    /// A logind's power verbs that does what the test says, and never
+    /// switches anything off.
+    #[derive(Default)]
+    pub struct MockMachine {
+        /// What `can` answers. An action with no entry is answered with
+        /// `Refused` (logind answered, just not usefully), so a test can
+        /// tell it apart from `error`, which is "logind is not there".
+        pub answers: Mutex<HashMap<MachineAction, Permission>>,
+        /// Set to make every call fail with this.
+        pub error: Mutex<Option<MachineError>>,
+        /// How many times `can` was asked.
+        pub asked: Mutex<usize>,
+        /// Every action `perform` was asked to carry out.
+        pub performed: Mutex<Vec<MachineAction>>,
+        /// What `session_class` answers; `None` is `Unavailable`.
+        pub class: Mutex<Option<String>>,
+    }
+
+    impl MockMachine {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        fn guard(&self) -> Result<(), MachineError> {
+            match self.error.lock().unwrap().clone() {
+                Some(e) => Err(e),
+                None => Ok(()),
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl MachineBackend for MockMachine {
+        async fn can(&self, action: MachineAction) -> Result<Permission, MachineError> {
+            *self.asked.lock().unwrap() += 1;
+            self.guard()?;
+            self.answers.lock().unwrap().get(&action).cloned().ok_or_else(|| {
+                MachineError::Refused(format!("no answer set for {}", action.can_method()))
+            })
+        }
+
+        async fn perform(&self, action: MachineAction) -> Result<(), MachineError> {
+            self.guard()?;
+            self.performed.lock().unwrap().push(action);
+            Ok(())
+        }
+
+        async fn session_class(&self) -> Result<String, MachineError> {
+            self.guard()?;
+            self.class.lock().unwrap().clone().ok_or(MachineError::Unavailable)
         }
     }
 

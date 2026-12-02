@@ -6,11 +6,13 @@
 //! `Inhibit` hands back. See [`crate::backend`] for why that descriptor
 //! is never allowed to be a bare return value.
 
-use crate::backend::InhibitBackend;
-use crate::types::{InhibitError, InhibitorInfo, WhatSet};
+use crate::backend::{InhibitBackend, MachineBackend};
+use crate::types::{
+    InhibitError, InhibitorInfo, MachineAction, MachineError, Permission, WhatSet,
+};
 use std::sync::Mutex;
 use std::time::Duration;
-use zbus::zvariant::OwnedFd;
+use zbus::zvariant::{OwnedFd, OwnedObjectPath};
 use zbus::Connection;
 
 /// Every call here is a property-free method call against a daemon that
@@ -39,6 +41,23 @@ trait LoginManagerDbus {
     /// held, ours included.
     #[allow(clippy::type_complexity)]
     fn list_inhibitors(&self) -> zbus::Result<Vec<(String, String, String, String, u32, u32)>>;
+
+    /// The object path of a session by id; `"auto"` is the caller's own.
+    fn get_session(&self, session_id: &str) -> zbus::Result<OwnedObjectPath>;
+
+    #[zbus(name = "GetSessionByPID")]
+    fn get_session_by_pid(&self, pid: u32) -> zbus::Result<OwnedObjectPath>;
+}
+
+/// One login session. Only `Class` is read.
+#[zbus::proxy(
+    interface = "org.freedesktop.login1.Session",
+    default_service = "org.freedesktop.login1"
+)]
+trait SessionDbus {
+    /// `user`, `greeter`, `lock-screen`, ... (org.freedesktop.login1(5)).
+    #[zbus(property)]
+    fn class(&self) -> zbus::Result<String>;
 }
 
 /// Bounds a call and turns a D-Bus failure into something a screen can
@@ -52,6 +71,13 @@ async fn bounded<T>(
         Ok(Ok(value)) => Ok(value),
         Ok(Err(e)) => Err(classify(e)),
     }
+}
+
+/// [`bounded`], for the machine verbs.
+async fn bounded_machine<T>(
+    call: impl std::future::Future<Output = zbus::Result<T>>,
+) -> Result<T, MachineError> {
+    bounded(TIMEOUT, call).await.map_err(MachineError::from)
 }
 
 /// Which failures mean "logind isn't there" and which mean "logind said
@@ -141,6 +167,50 @@ impl InhibitBackend for LogindBackend {
             .into_iter()
             .map(|(what, who, why, mode, uid, pid)| InhibitorInfo { what, who, why, mode, uid, pid })
             .collect())
+    }
+}
+
+#[async_trait::async_trait]
+impl MachineBackend for LogindBackend {
+    async fn can(&self, action: MachineAction) -> Result<Permission, MachineError> {
+        let manager = self.manager().await.map_err(MachineError::from)?;
+        // Untyped on purpose: the method name is the string the unit test
+        // in `types.rs` pins, not one a proxy macro derived.
+        let answer: String =
+            bounded_machine(manager.inner().call(action.can_method(), &())).await?;
+        Ok(Permission::parse(&answer))
+    }
+
+    async fn perform(&self, action: MachineAction) -> Result<(), MachineError> {
+        let manager = self.manager().await.map_err(MachineError::from)?;
+        // `interactive = false`: nobody here can answer a polkit prompt.
+        bounded_machine(manager.inner().call::<_, _, ()>(action.method(), &(false,))).await?;
+        Ok(())
+    }
+
+    async fn session_class(&self) -> Result<String, MachineError> {
+        let manager = self.manager().await.map_err(MachineError::from)?;
+        // "auto" first, by-PID second: under uwsm by-PID answers
+        // `NoSessionForPID`, while "auto" follows the caller's own session.
+        let path = match bounded_machine(manager.get_session("auto")).await {
+            Ok(path) => path,
+            Err(by_name) => match bounded_machine(manager.get_session_by_pid(std::process::id())).await
+            {
+                Ok(path) => path,
+                // Both said, so both are reported: "unavailable" or "timed
+                // out" is not a "no session", and the first says which.
+                Err(by_pid) => {
+                    return Err(MachineError::Refused(format!(
+                        "no session for this process ({by_name}; {by_pid})"
+                    )))
+                }
+            },
+        };
+        let builder = SessionDbusProxy::builder(&self.connection)
+            .path(path)
+            .map_err(|e| MachineError::Refused(e.to_string()))?;
+        let session = bounded_machine(builder.build()).await?;
+        bounded_machine(session.class()).await
     }
 }
 

@@ -329,3 +329,36 @@ belongs to whoever is at the keyboard, logged in or not.
 `/etc/greetd/config.toml` or enable greetd — that file decides which VT
 the machine logs in on. `crates/hyprforge-greet/INSTALL.md` covers that
 step, and its README covers the rest.
+
+### Restart and shut down
+
+The greeter draws the lock's ⏻ in the bottom-right corner. Opening it (a
+click, or Tab) shows at most two rows, Reboot (R) and Shut down (P), and
+choosing one is a second, separate input. Suspend and Hibernate are not
+offered here.
+
+- **Only what logind allows without a prompt.** A row appears when
+  systemd-logind answers `yes` to `CanReboot` / `CanPowerOff` for the
+  greeter's own session. `challenge` is hidden: there is no polkit agent
+  before anyone has logged in, so the call could only be refused. That
+  means that while another user is logged in (an SSH session, a lingering
+  one) the rows go. If logind is not running or does not answer, there are
+  no rows and so no ⏻, and no error is shown. It asks again every minute.
+- **It acts only in a greeter session.** Before doing anything the greeter
+  asks logind for its own session's `Class`, and only `greeter` switches
+  the machine off. In any other session, such as a nested test compositor
+  inside your own login, it prints what it would have done
+  (`power: would Shut down now (...)`) and does nothing. A click on Shut
+  down in the nested rig cannot power off the machine it runs on.
+- **Still no binds.** Every key is handled in the greeter's own event
+  loop; while the menu is open nothing typed reaches the password, and an
+  input method is switched off so it cannot commit into it.
+- **Not yet tried on a real login screen.** It has been built and tested
+  against a mock, but not on the machine's greetd. It assumes greetd
+  registers the greeter session as `Class=greeter`; if it does not, the ⏻
+  appears but only rehearses. `journalctl -b -u greetd` shows the
+  greeter's `power:` lines.
+
+The logind calls live in `hyprforge-power` and the menu's state in
+`hyprforge-authui`; the lock screen still has its own copy of both, which
+is not yet moved onto them.

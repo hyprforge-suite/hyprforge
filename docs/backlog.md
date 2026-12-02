@@ -96,6 +96,19 @@ someone watching the screen. Ranked by what each one unblocks.
   Proof is closing it both ways (last tab, titlebar ×) repeatedly with a
   drag done first, then `coredumpctl list hyprforge-files` showing
   nothing new, and the window still closing at once. *Added 2026-10-17.*
+- [check] **The login screen's power menu is written; try it, then
+  merge.** A ⏻ on the greeter opens Reboot and Shut down, only what
+  logind allows without a prompt (`hyprforge_power::MachineBackend`,
+  authui's `PowerControl`). Written and reviewed 2026-12-01 on local
+  `forge/greeter-power` branches, here and inside `crates/hyprforge-greet`,
+  pushed nowhere. It acts only when logind says its own session is a
+  greeter's, and otherwise prints what it would do — so the nested rig
+  (`tools/hf hyprland up`, the checklist in
+  `.forge/specs/greeter-power.md` §6) is safe and proves everything but
+  the act itself. Not yet known: that greetd's session really is class
+  `greeter`; if it is not, the real login screen shows the menu and does
+  nothing. The greeter's commit needs a `next` branch (it uses a library
+  change). *Added 2026-10-11.*
 - [chore] **Wi-Fi Disconnect and the connection's details are written;
   look, then merge.** The connected network's card has a Disconnect, and
   under its name the IP address, IPv6 address, Router and DNS, read-only
@@ -185,17 +198,46 @@ Open work Claude can do unattended. Nothing here blocks a release.
   today, and what a radio switch or "connect" is under this rule. Part of
   the everyday-user rebuild under Needs you, the user's top priority.
   *Added 2026-11-13.*
-- [feature] **Shut down and restart from the login screen.** Approved
-  2026-12-01. authui's logind-checked menu is shared already
-  (`hyprforge_authui::scene::PowerAction`) and the greeter ignores it
-  (`crates/hyprforge-greet/src/main.rs:85`). Offer only what logind
-  allows the greeter user. One look on the nested compositor is the
-  user's. *Added 2026-10-11.*
+- [feature] **Sleep and power, done properly.** The user, 2026-12-01:
+  "something I want to make sure we do better is sleeping and
+  hybernating". What happens today is in `.forge/specs/sleep-hibernate.md`
+  (read from this machine's journal): a flat battery loses the session
+  every time; "these apps are keeping the session awake" lists inhibitors
+  that only delay sleep; the generated idle rules ignore a game's or a
+  video's request to stay awake, and a controller does not count as
+  activity ("I have to wiggle the mouse so often"); the power button
+  shuts down on a tap ("I would die for a popup that asked what I should
+  do ... Then a long hold would shutdown"); nothing handles the lid; the
+  keyboard-backlight rule targets an Apple device. hypridle stays, behind
+  a simpler interface. The work, smallest first, is being specified in
+  `.forge/specs/sleep-wins.md`. Hibernation is last and riskiest: this
+  machine has 60 GB of memory and 4 GB of swap. *Added 2026-12-01.*
+- [feature] **State pop-ups: volume, brightness and every other change.**
+  The user, 2026-12-01: "those volume and birghtness popups would be
+  amzing! any other state change popups would be soo nice too". One
+  resident component with one look for every change (60 events listed in
+  `.forge/additions.json`, the user's to adjust), fed by the media keys
+  and by watchers. Needs Sound's library and a shared brightness one.
+  *Added 2026-12-01.*
+- [feature] **Flash the keyboard when the battery is low.** The user,
+  2026-12-01: "since I have an addressible keyboard it would be cool to
+  be able to setup some kind of rule for flashing they keyboard when I
+  start getting to low", and "qmk over usb would be a good idea my work
+  keyboard is qmk too". One low-battery rule with several ways of telling
+  the person; the keyboard one is offered only where a keyboard the suite
+  can light is found. By protocol, not by model: QMK/VIA over raw HID
+  first, the kernel's backlight, OpenRGB when it is already running. The
+  previous lighting is always put back. In `.forge/specs/sleep-wins.md`.
+  *Added 2026-12-01.*
 - [feature] **Let the NVIDIA card sleep, then the GPU broker.** Approved
   2026-12-01. `/sys/bus/pci/devices/0000:01:00.0/power/control` is `on`,
   which keeps the card awake on battery though the driver can sleep it.
   First: a Set up step writing a udev rule for `auto`, applied and undone
-  through pkexec — applying it is the user's, with their password. Then
+  through pkexec — applying it is the user's, with their password.
+  Specified in `.forge/specs/gpu-sleep.md`, which found the cause here:
+  the hand-written `/etc/modprobe.d/nvidia-pm.conf` sets the driver's
+  option to 0x02, and the driver only sleeps the card itself at its
+  default; deleting that file is the other fix, and the user's choice. Then
   procman showing what holds the card awake, and `hyprforge-gpud`
   (`docs/design/vision.md`): launch routing by policy; moving a running
   app between GPUs is impossible on any OS. *Added 2026-10-17.*
@@ -204,7 +246,9 @@ Open work Claude can do unattended. Nothing here blocks a release.
   A `hyprforge-audio` library first (backend trait and mock, a PipeWire
   client, a read-only live tier), then the page, the tray item, the
   per-app mixer. First decision for the design: a native PipeWire binding
-  or bounded `wpctl`/`pw-dump`. *Added 2026-10-11.*
+  or bounded `wpctl`/`pw-dump`. Settled in `.forge/specs/audio-lib.md`:
+  neither — the PulseAudio protocol pipewire-pulse serves, in pure Rust.
+  *Added 2026-10-11.*
 - [feature] **Date & time and Your account pages in Settings.** Approved
   2026-12-01. Time zone and automatic time over timedated; name and
   picture over AccountsService, written where the lock already looks
@@ -241,7 +285,10 @@ Open work Claude can do unattended. Nothing here blocks a release.
   of folders and files. Read-only first: every drive and its partitions
   to scale, with SMART health, and the space view. Then format, partition, resize, encrypt
   and images. It reuses `hyprforge-volumes`' UDisks2 client, not its
-  inventory, which hides system disks. *Added 2026-11-13.*
+  inventory, which hides system disks. The first phase is specified in
+  `.forge/specs/disks.md`: a shared size scanner, a treemap in
+  `hyprforge-ui`, a read model for drives and health, the window.
+  *Added 2026-11-13.*
 - [feature] **A bar to replace waybar.** Approved 2026-12-01. Workspaces,
   clock and title on the layer shell; a StatusNotifier watcher and host
   for the tray's icons (the suite has only the item side today); volume,

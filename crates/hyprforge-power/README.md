@@ -1,10 +1,10 @@
 # hyprforge-power
 
-Keep-awake inhibitors, battery state and power profiles over systemd-logind, UPower and power-profiles-daemon, each behind its own backend trait with a mock.
+Keep-awake inhibitors, restarting and shutting down, battery state and power profiles over systemd-logind, UPower and power-profiles-daemon, each behind its own backend trait with a mock.
 
-Keeping the machine awake, what the battery is doing, and which power
-profile is active — over `systemd-logind`, UPower and
-`power-profiles-daemon`.
+Keeping the machine awake, restarting and shutting it down, what the
+battery is doing, and which power profile is active — over
+`systemd-logind`, UPower and `power-profiles-daemon`.
 
 All three are already daemons, so this crate is a client and never a
 second one — the same choice `hyprforge-network` and
@@ -22,6 +22,14 @@ battery reading counts as low, which duration applies to which state,
 whether a profile name is one of the three the daemon has ever
 documented — is testable on a machine with none of these three
 reachable, which is every machine this project's tier 1 runs on.
+
+# Restarting and shutting down
+
+`backend::MachineBackend` asks logind whether this caller may reboot,
+power off, suspend or hibernate, and does it. A lock or login screen
+offers an action only when logind answers `yes` — see
+`machine::allowed` — because nobody there can answer a prompt, and a
+logind that is not answering offers nothing rather than an error.
 
 # What does not live here
 

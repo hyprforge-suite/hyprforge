@@ -19,13 +19,15 @@
 //! holds a lock" case `list_inhibitors` needs to prove it can report.
 //!
 //! **`Inhibit` is never called here**, under any `what`, and `shutdown`
-//! is not exercised even indirectly by this file.
+//! is not exercised even indirectly by this file. Neither are `Reboot`,
+//! `PowerOff`, `Suspend` or `Hibernate`: the power tests below only ASK
+//! (`CanReboot` and friends, and the session's `Class`).
 //!
 //! Run with `cargo test -p hyprforge-power -- --ignored`.
 
-use hyprforge_power::backend::InhibitBackend;
+use hyprforge_power::backend::{InhibitBackend, MachineBackend};
 use hyprforge_power::logind::LogindBackend;
-use hyprforge_power::types::InhibitError;
+use hyprforge_power::types::{InhibitError, MachineAction, MachineError, Permission};
 
 /// Same convention as the NetworkManager and BlueZ live tests: libtest
 /// has no skipped state, so a check that could not run announces itself
@@ -102,6 +104,49 @@ async fn a_hand_run_systemd_inhibit_is_visible_in_the_list() {
                 "{SKIP_MARKER} no `systemd-inhibit --why=working` lock is currently held on \
                  this machine"
             );
+        }
+    }
+}
+
+/// Every `Can*` question, on the real bus, answered in the vocabulary
+/// org.freedesktop.login1(5) documents. Asks only; nothing is performed.
+#[tokio::test]
+#[ignore = "live (systemd-logind): changes nothing"]
+async fn logind_answers_every_can_question_in_its_documented_vocabulary() {
+    let Some(backend) = backend().await else { return };
+    for action in MachineAction::ALL {
+        match backend.can(action).await {
+            Ok(answer) => {
+                println!("{} -> {answer:?}", action.can_method());
+                assert!(
+                    !matches!(answer, Permission::Unrecognised(_)),
+                    "{} answered a word this crate does not know: {answer:?}",
+                    action.can_method()
+                );
+            }
+            Err(MachineError::Unavailable) => {
+                eprintln!("{SKIP_MARKER} systemd-logind is not answering");
+                return;
+            }
+            Err(e) => panic!("{} failed: {e}", action.can_method()),
+        }
+    }
+}
+
+/// What makes the greeter's nested rehearsal safe: a session this test
+/// run belongs to is never a login screen, so the greeter only logs what
+/// it would do.
+#[tokio::test]
+#[ignore = "live (systemd-logind): changes nothing"]
+async fn a_test_run_is_never_mistaken_for_a_login_screen() {
+    let Some(backend) = backend().await else { return };
+    match backend.session_class().await {
+        Ok(class) => {
+            println!("this session's class: {class:?}");
+            assert_ne!(class, "greeter");
+        }
+        Err(e) => {
+            eprintln!("{SKIP_MARKER} this process has no logind session to ask about ({e})");
         }
     }
 }
