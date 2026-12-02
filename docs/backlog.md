@@ -65,9 +65,14 @@ left, and move an item back to its section if it stops.
   Home and the seven groups, not thirty pages; a group page listing its
   pages with their state; large rows, about eight controls a page, the
   rest one step deeper; one size for every input and dropdown
-  (`.forge/settings/mock-directions.html`). Its rules and the first
-  section redrawn in it are being written; the content of the Power
-  pages stays approved.
+  (`.forge/settings/mock-directions.html`). Its rules and the first section drawn in it are approved
+  (2026-12-01, `.forge/settings/design-c.json` and `mock-c.html`): four
+  levels (Home, a group page, a page, a sub-page), every dropdown, field
+  and button 36 tall and 240 wide on one right edge, rows 64, row text
+  15, titles 28. One change asked for: Home "more like windows overview
+  page that just links you to those locations" — links with their
+  state, no controls. Next: that Home, then the shared design-system
+  change in `hyprforge-ui`, then the remaining sections in this look.
   Feeding it: `.forge/specs/settings-staged.md` (nothing applies
   instantly; what waits for Apply settled, all eight as suggested) and `.forge/specs/sleep-hibernate.md` (what
   sleep does today and what better takes). *Added 2026-12-01.*
