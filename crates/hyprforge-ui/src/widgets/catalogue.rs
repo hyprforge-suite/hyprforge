@@ -76,6 +76,63 @@ fn column_of(density: Density) -> Element<'static, ()> {
     .into()
 }
 
+/// The seven groups and Home, as a sidebar draws them: marks at 20, Power
+/// chosen, and the System group carrying a change that is not applied.
+fn places() -> Vec<NavGroup<'static, ()>> {
+    use crate::glyph::{self, Page};
+    let ink = theme::text();
+    let page = |kind: Page| -> Option<Element<'static, ()>> { Some(glyph::page(kind, 20.0, ink)) };
+    let item = |label: &str, mark: Option<Element<'static, ()>>, selected: bool, waiting: bool| NavItem {
+        label: label.to_string(),
+        mark,
+        badge: waiting.then(|| status_dot(Tint::Warning, FontScale::default())),
+        selected,
+        on_press: (),
+    };
+    vec![
+        NavGroup { label: None, items: vec![item("Home", Some(glyph::mark(glyph::Mark::Home, 20.0, ink)), false, false)] },
+        NavGroup {
+            label: None,
+            items: vec![
+                item("Connections", Some(glyph::mark(glyph::Mark::Wifi, 20.0, ink)), false, false),
+                item("Devices", page(Page::Keyboard), false, false),
+                item("Power", Some(glyph::mark(glyph::Mark::Power, 20.0, ink)), true, false),
+                item("Desktop", Some(glyph::mark(glyph::Mark::Desktop, 20.0, ink)), false, false),
+                item("Apps", page(Page::Apps), false, false),
+                item("People and privacy", Some(glyph::mark(glyph::Mark::Person, 20.0, ink)), false, false),
+                item("System", page(Page::Advanced), false, true),
+            ],
+        },
+    ]
+}
+
+/// The sidebar and the collapsed rail, side by side, in Comfortable.
+fn navigation() -> Element<'static, ()> {
+    let scale = FontScale::default();
+    let top: Element<'static, ()> = row![
+        sidebar_toggle(true, (), scale),
+        search_field("Search", "", |_| (), None, None, scale).width(Length::Fill),
+    ]
+    .spacing(spacing::SM)
+    .into();
+    let rail_top: Element<'static, ()> = column![
+        sidebar_toggle(false, (), scale),
+        container(crate::glyph::mark(crate::glyph::Mark::Search, 20.0, theme::text_dim()))
+            .center(Length::Fixed(density::sidebar_row_height(scale))),
+    ]
+    .spacing(4.0)
+    .into();
+    // Home in the rail has no group of its own to be dotted, so the rail
+    // takes the same groups: the dot is on System in both.
+    row![nav_sidebar_with(top, places(), 232.0, scale), nav_rail_with(rail_top, places(), scale)]
+        .spacing(24.0)
+        .height(Length::Fixed(NAV_HEIGHT))
+        .into()
+}
+
+const NAV_WIDTH: f32 = 232.0 + 24.0 + 56.0;
+const NAV_HEIGHT: f32 = 620.0;
+
 /// Paints `element` the way a window does — one redraw event first, or
 /// every button draws as disabled — and returns the physical pixels.
 fn paint(element: Element<'static, ()>, w: f32, h: f32) -> tiny_skia::Pixmap {
@@ -120,12 +177,14 @@ mod tests {
         // style reads the density when it is drawn, not only when built.
         let compact = density::testing::with(Density::Compact, || paint(column_of(Density::Compact), COLUMN_WIDTH, COLUMN_HEIGHT));
         let comfortable = density::testing::with(Density::Comfortable, || paint(column_of(Density::Comfortable), COLUMN_WIDTH, COLUMN_HEIGHT));
+        let nav = density::testing::with(Density::Comfortable, || paint(navigation(), NAV_WIDTH, NAV_HEIGHT));
         let gap = 24u32;
-        let mut both = tiny_skia::Pixmap::new(compact.width() * 2 + gap, compact.height()).unwrap();
+        let mut both = tiny_skia::Pixmap::new(compact.width() * 2 + gap * 2 + nav.width(), compact.height()).unwrap();
         both.fill(tiny_skia::Color::from_rgba8(0, 0, 0, 255));
         let paint_at = tiny_skia::PixmapPaint::default();
         both.draw_pixmap(0, 0, compact.as_ref(), &paint_at, tiny_skia::Transform::identity(), None);
         both.draw_pixmap((compact.width() + gap) as i32, 0, comfortable.as_ref(), &paint_at, tiny_skia::Transform::identity(), None);
+        both.draw_pixmap((compact.width() * 2 + gap * 2) as i32, 0, nav.as_ref(), &paint_at, tiny_skia::Transform::identity(), None);
         // iced_tiny_skia writes BGRA; a PNG wants RGBA.
         for px in both.data_mut().chunks_exact_mut(4) {
             px.swap(0, 2);

@@ -51,7 +51,7 @@ pub use layout::{
 pub use marquee::{band_rect, edge_scroll, marquee, Marquee};
 pub use menu::{context_menu, menu_item_style, menu_overlay, menu_padding, menu_separator_height, menu_size, place_menu, pointer, MenuRow, MENU_SEPARATOR, MENU_WIDTH};
 pub use progress::{popover_card, progress_line, progress_line_style, stacked_bar};
-pub use nav::{nav_rail, nav_row, nav_sidebar, sidebar_toggle, NavGroup, NavItem, NAV_RAIL_WIDTH};
+pub use nav::{nav_rail, nav_rail_with, nav_row, nav_sidebar, nav_sidebar_with, sidebar_toggle, NavGroup, NavItem, NAV_RAIL_WIDTH};
 pub use panel::{fact, fact_row, panel_tabs, stat_tile};
 pub use ring::{countdown_ring, remaining_fraction};
 pub use scrim::{scrim, scrim_color, SCRIM_ALPHA};

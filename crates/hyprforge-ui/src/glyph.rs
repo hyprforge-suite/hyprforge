@@ -874,11 +874,46 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for ChevronGlyph {
 pub enum Mark {
     /// A tick: "Saved".
     Check,
+    /// A house: Home, the sidebar's way back to the start.
+    Home,
+    /// A head and shoulders: People and privacy.
+    Person,
+    /// A crescent: Sleep and hibernate.
+    Moon,
+    /// A magnifier: the search field's, and the collapsed rail's button.
+    Search,
+    /// The power symbol, a stem in a broken ring: the Power group. (The
+    /// Settings page mark of that name is a battery.)
+    Power,
+    /// A window with a title bar: the Desktop group. (`Page::Windows` is
+    /// panes tiled side by side.)
+    Desktop,
+    /// Three arcs and a dot: the Connections group. (`Page::Network` is
+    /// the Network page's own smaller mark, and `signal` is a strength.)
+    Wifi,
 }
 
 /// A drawn [`Mark`], `side` square, stroked in `color`.
 pub fn mark<'a, Message: 'a>(kind: Mark, side: f32, color: iced::Color) -> Element<'a, Message> {
     canvas(MarkGlyph { kind, color }).width(Length::Fixed(side)).height(Length::Fixed(side)).into()
+}
+
+/// Continues the path along a circle on the 24 grid, from `from` to `to`
+/// degrees — increasing is clockwise on screen, decreasing counter — in short
+/// straight steps, because the design's marks are written as arcs and a
+/// stroke of fifty points is indistinguishable from one.
+fn arc_through(b: &mut canvas::path::Builder, centre: (f32, f32), radius: f32, from: f32, to: f32, unit: f32) {
+    let steps = 48;
+    for i in 0..=steps {
+        let degrees = from + (to - from) * i as f32 / steps as f32;
+        let a = degrees.to_radians();
+        let p = Point::new((centre.0 + radius * a.cos()) * unit, (centre.1 + radius * a.sin()) * unit);
+        if i == 0 {
+            b.move_to(p);
+        } else {
+            b.line_to(p);
+        }
+    }
 }
 
 struct MarkGlyph {
@@ -907,6 +942,52 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for MarkGlyph {
                 b.move_to(at(5.0, 12.5));
                 b.line_to(at(9.5, 17.0));
                 b.line_to(at(19.0, 7.5));
+            }
+            Mark::Home => {
+                b.move_to(at(4.0, 11.0));
+                b.line_to(at(12.0, 4.5));
+                b.line_to(at(20.0, 11.0));
+                b.move_to(at(6.2, 9.5));
+                b.line_to(at(6.2, 19.5));
+                b.line_to(at(17.8, 19.5));
+                b.line_to(at(17.8, 9.5));
+            }
+            Mark::Person => {
+                b.circle(at(12.0, 8.5), 3.5 * unit);
+                // The shoulders: the top half of a circle of 7.
+                arc_through(b, (12.0, 19.5), 7.0, 180.0, 360.0, unit);
+            }
+            Mark::Moon => {
+                // The design's crescent: a large arc of 7.5 round the
+                // body, then back along the shallower inside edge.
+                arc_through(b, (11.89, 12.11), 7.5, 18.6, 251.4, unit);
+                arc_through(b, (14.25, 9.75), 6.717, 225.0, 45.0, unit);
+            }
+            Mark::Power => {
+                b.move_to(at(12.0, 3.5));
+                b.line_to(at(12.0, 11.5));
+                // Three quarters of a ring of 7 about (12, 11.9), open at
+                // the top where the stem comes down.
+                arc_through(b, (12.0, 11.895), 7.0, 226.7, -46.7, unit);
+            }
+            Mark::Desktop => {
+                b.rounded_rectangle(at(3.5, 4.5), iced::Size::new(17.0 * unit, 15.0 * unit), (2.0 * unit).into());
+                b.move_to(at(3.5, 8.5));
+                b.line_to(at(20.5, 8.5));
+            }
+            Mark::Wifi => {
+                arc_through(b, (12.0, 17.97), 12.0, 224.9, 315.1, unit);
+                arc_through(b, (12.0, 18.31), 8.0, 226.6, 313.4, unit);
+                arc_through(b, (12.0, 18.62), 4.0, 231.3, 308.7, unit);
+                // The dot: a stroke too short to have a length, which the
+                // round cap makes a disc as wide as the stroke.
+                b.move_to(at(12.0, 18.6));
+                b.line_to(at(12.01, 18.6));
+            }
+            Mark::Search => {
+                b.circle(at(10.5, 10.5), 6.0 * unit);
+                b.move_to(at(15.0, 15.0));
+                b.line_to(at(20.0, 20.0));
             }
         });
         frame.stroke(
@@ -941,6 +1022,27 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for MarkGlyph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each new mark draws something, and draws it in the colour it was
+    /// given and no other: every inked pixel is that colour, or that colour
+    /// faded toward the background it was drawn on.
+    #[test]
+    fn every_new_mark_draws_and_uses_only_its_colour() {
+        use crate::widgets::testing::ink;
+        for kind in [Mark::Check, Mark::Home, Mark::Person, Mark::Moon, Mark::Search, Mark::Power, Mark::Desktop, Mark::Wifi] {
+            // Pure red on black: anything with green or blue in it is
+            // another colour. (The rig's pixels are BGRA.)
+            let pixels = ink(mark::<()>(kind, 24.0, iced::Color::from_rgb(1.0, 0.0, 0.0)), 24, 24);
+            let mut inked = 0;
+            for p in pixels.data().chunks_exact(4) {
+                if p[2] > 0 {
+                    inked += 1;
+                }
+                assert!(p[0] == 0 && p[1] == 0, "{kind:?} has a pixel that is not red: {p:?}");
+            }
+            assert!(inked > 20, "{kind:?} drew {inked} pixels");
+        }
+    }
 
     /// Any signal at all lights a bar — a network that is there but weak
     /// must not look like one that is gone — and four is kept for strong.
