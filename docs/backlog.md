@@ -53,8 +53,21 @@ left, and move an item back to its section if it stops.
   `.forge/settings/design-power.json`, every choice in it as recommended
   but one (the sleep record belongs to the power service or procman's
   recorder, not the tray). The user on approving: "we need to make sure
-  it does not look overly AI and nothing is overly explained". A visual
-  mock is next, then the next section.
+  it does not look overly AI and nothing is overly explained". The
+  first visual mock, plain dense rows, was turned down: "it doesn't
+  exude ease of use. It still seems more like a Linux control center
+  rather than regular user settings", with the idea to "start from the
+  top down and maybe provide an overview page with the most common
+  settings linked there". Of three directions drawn next, the user chose
+  C, the familiar two-pane done generously: "c is a much better more
+  inviting look", and "it would also help if we had consistent sizing
+  for all input boxes and drop downs". So: a Home overview; a sidebar of
+  Home and the seven groups, not thirty pages; a group page listing its
+  pages with their state; large rows, about eight controls a page, the
+  rest one step deeper; one size for every input and dropdown
+  (`.forge/settings/mock-directions.html`). Its rules and the first
+  section redrawn in it are being written; the content of the Power
+  pages stays approved.
   Feeding it: `.forge/specs/settings-staged.md` (nothing applies
   instantly; what waits for Apply settled, all eight as suggested) and `.forge/specs/sleep-hibernate.md` (what
   sleep does today and what better takes). *Added 2026-12-01.*
