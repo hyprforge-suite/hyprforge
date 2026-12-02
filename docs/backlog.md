@@ -236,8 +236,10 @@ Open work Claude can do unattended. Nothing here blocks a release.
   *Added 2026-10-11.*
 - [feature] **A disk manager, `hyprforge-disks`.** Approved 2026-12-01;
   the user, 2026-11-13: "another item I would like to get on the list is
-  like a disk manager". Read-only first: every drive and its partitions
-  to scale, with SMART health. Then format, partition, resize, encrypt
+  like a disk manager", and 2026-12-01: "I would like to have a win dir
+  stat kind of view on that too" — what is using the space, as a treemap
+  of folders and files. Read-only first: every drive and its partitions
+  to scale, with SMART health, and the space view. Then format, partition, resize, encrypt
   and images. It reuses `hyprforge-volumes`' UDisks2 client, not its
   inventory, which hides system disks. *Added 2026-11-13.*
 - [feature] **A bar to replace waybar.** Approved 2026-12-01. Workspaces,
