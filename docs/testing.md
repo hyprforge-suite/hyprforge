@@ -117,6 +117,7 @@ ran at all.
 | the system's archive tools | do tar, unzip and 7z read what this writes, and this what they write? | any installed |
 | NetworkManager, BlueZ, UPower, power-profiles-daemon | do they have the interface the crate claims? | the service is active |
 | systemd-logind, systemd, polkitd, fprintd, UDisks2 | likewise | the name is on the system bus |
+| the sound server | does the server report volumes and defaults the way this crate reads them, and agree with wpctl? | a PulseAudio-protocol socket exists |
 | gio's phones and cameras | does `gio` list what the volumes crate reads? | `gio` installed |
 | the Wayland compositor's protocols | data-control, output management, text-input-v3 offered? | `WAYLAND_DISPLAY` set |
 | another implementation's trash | can this read the `.trashinfo` already on disk? | a home trash exists |

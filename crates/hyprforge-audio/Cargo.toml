@@ -1,0 +1,38 @@
+[package]
+name = "hyprforge-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+description = "The sound server: outputs, inputs, each application's stream, volume, mute, the default device and hearing them change, over the PulseAudio protocol pipewire-pulse serves, in pure Rust, behind a backend trait with a mock"
+
+[dependencies]
+# One socket, one reader task: the transport is ours (see `pulse`), on
+# tokio's `net` and `io-util`, as hyprforge-volumes takes them.
+tokio = { workspace = true, features = ["net", "io-util"] }
+thiserror.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+# Pure Rust. Only its `protocol` module is used: encoding and decoding
+# commands, never its own `Client`.
+pulseaudio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "net", "io-util"] }
+# The live test asks `wpctl`, bounded.
+hyprforge-process.workspace = true
+# A scratch directory for the socket the reconnect test binds.
+tempfile = "3"
+
+[features]
+# Exposes `backend::mock::MockBackend` outside `#[cfg(test)]`, so another
+# crate's own tests (the Settings page, the tray item) can drive an
+# `AudioBackend` without a sound server.
+mock = []
+
+# docs.rs builds with every feature on, so the mock backend is documented
+# rather than hidden behind a flag nobody reading the docs knows to enable.
+[package.metadata.docs.rs]
+all-features = true

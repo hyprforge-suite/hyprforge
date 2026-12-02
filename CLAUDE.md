@@ -710,7 +710,7 @@ The `checks` skill says which to run for which change, and how to read
 the result; `docs/testing.md` has the tier table. Clippy must be silent
 and every test must pass before a commit. Every test is in one nextest
 tier (`.config/nextest.toml`) — unit, live, visible, disposable, root,
-manual — and the twenty-two live gates in `tools/hflib/tiers.py` each hold
+manual — and the twenty-three live gates in `tools/hflib/tiers.py` each hold
 their live tests behind the one service they ask. None of `hf check` changes the
 session; the disposable tier runs only from a terminal, never from a
 background agent (`disposable-hyprland` skill).
@@ -781,6 +781,11 @@ hyprforge-volumes   drives over UDisks2, phones and cameras and network shares
                     over gvfs: what is plugged in, mounting, ejecting,
                     connecting to a server. Plain data and decisions without its `client`
                     feature, which is all the browser view takes
+hyprforge-audio     the sound server: outputs, inputs, each application's stream,
+                    volume, mute, the default device, and hearing them change —
+                    over the PulseAudio protocol pipewire-pulse serves, in pure
+                    Rust, so nothing links libpipewire. A leaf; no Hyprforge
+                    dependencies at all
 hyprforge-keys      the keyboard grammar every app binds keys through; no iced
 hyprforge-listing   a directory listing and its order, under both Files and
                     the image viewer so they agree which picture is next

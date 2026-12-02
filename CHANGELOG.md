@@ -13,6 +13,10 @@ drafts the next section from git; `tools/hf release` files it.
 
 ### Added
 
+- `hyprforge-audio`: a library for the sound server — outputs, inputs, each
+  application's volume and mute, the default device, and hearing changes —
+  over the PulseAudio protocol `pipewire-pulse` serves, in pure Rust.
+
 - Settings: wobbly windows (Windows & workspaces), a bell sound and frame
   pacing for hidden windows (Advanced) — options Hyprland 0.57 added.
 

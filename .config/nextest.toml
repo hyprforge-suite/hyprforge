@@ -73,6 +73,7 @@ default-filter = """
   | binary_id(hyprforge-ecosystem::generated_configs_parse)
   | binary_id(hyprforge-archive::live_system_tools)
   | binary_id(hyprforge-bluetooth::live_bluez) and not test(=bluez_accepts_the_pairing_agent_this_crate_registers)
+  | binary_id(hyprforge-audio::live_sound_server)
   | binary_id(hyprforge-clipboard) | binary_id(hyprforge-clipboard::live_clipboard)
   | binary_id(hyprforge-displayd::live_smoke)
   | binary_id(hyprforge-fileops::live_trash)

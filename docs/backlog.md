@@ -243,11 +243,14 @@ Open work Claude can do unattended. Nothing here blocks a release.
   app between GPUs is impossible on any OS. *Added 2026-10-17.*
 - [feature] **Sound: a Settings page and a tray icon.** Approved
   2026-12-01. The suite has no volume, output or per-app mixer anywhere.
-  A `hyprforge-audio` library first (backend trait and mock, a PipeWire
-  client, a read-only live tier), then the page, the tray item, the
-  per-app mixer. First decision for the design: a native PipeWire binding
-  or bounded `wpctl`/`pw-dump`. Settled in `.forge/specs/audio-lib.md`:
-  neither — the PulseAudio protocol pipewire-pulse serves, in pure Rust.
+  The `hyprforge-audio` library is built (2026-12-01): the PulseAudio
+  protocol pipewire-pulse serves, in pure Rust, rather than a native PipeWire binding or
+  `wpctl`/`pw-dump` — the reasoning is in its crate doc. Left: the
+  Settings page (after the redesign), the tray item, the per-app mixer,
+  and `hyprforge-audio` in the root `[patch.crates-io]` in the commit of
+  the first component that names it. A fixture of a real playing stream
+  is still wanted: `pactl -f json list sink-inputs` while something
+  plays.
   *Added 2026-10-11.*
 - [feature] **Date & time and Your account pages in Settings.** Approved
   2026-12-01. Time zone and automatic time over timedated; name and

@@ -30,6 +30,7 @@ members = [
     "crates/hyprforge-tray",
     "crates/hyprforge-network",
     "crates/hyprforge-power",
+    "crates/hyprforge-audio",
     "crates/hyprforge-settings",
     "crates/hyprforge-mime",
     "crates/hyprforge-icons",
@@ -103,6 +104,8 @@ hyprforge-lua-import = { path = "crates/hyprforge-lua-import", version = "0.1.0"
 hyprforge-network = { path = "crates/hyprforge-network", version = "0.1.0" }
 hyprforge-bluetooth = { path = "crates/hyprforge-bluetooth", version = "0.1.0" }
 hyprforge-power = { path = "crates/hyprforge-power", version = "0.1.0" }
+# The sound server over the PulseAudio protocol; a leaf with no Hyprforge dependencies.
+hyprforge-audio = { path = "crates/hyprforge-audio", version = "0.1.0" }
 hyprforge-tray = { path = "crates/hyprforge-tray", version = "0.1.0" }
 hyprforge-clipboard = { path = "crates/hyprforge-clipboard", version = "0.1.0" }
 hyprforge-popup = { path = "crates/hyprforge-popup", version = "0.1.0" }
@@ -163,6 +166,11 @@ quick-xml = "0.41"
 # the near-universal `mainMod .. " + Q"` variable pattern. Vendored so it
 # doesn't need a system Lua install.
 mlua = { version = "0.12", features = ["lua54", "vendored", "serde"] }
+
+# Only hyprforge-audio depends on this. Pure Rust, so no system library and
+# nothing new in CI or the PKGBUILD. Only its `protocol` module is used: the
+# crate's own `Client` has no subscribe and no volume or mute setters.
+pulseaudio = "0.3.2"
 
 # `web-colors` is in iced's own default features and is the reason the
 # greeter looked washed out beside the lock screen. It skips the

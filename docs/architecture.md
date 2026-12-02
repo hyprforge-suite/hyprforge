@@ -129,6 +129,14 @@ Hyprland-facing
                             independent daemons, each behind its own
                             backend trait, because one can be down while
                             the others answer fine.
+  hyprforge-audio/         the sound server: outputs, inputs, each
+                            application's stream, volume, mute and the
+                            default device, and hearing them change. It
+                            speaks the PulseAudio protocol that
+                            pipewire-pulse serves, in pure Rust, and not
+                            libpipewire: no system library, the server maps
+                            a volume to the right route, and a missing
+                            library would stop a component starting.
   hyprforge-clipboard/     a Wayland clipboard history over
                             wlr-data-control/ext-data-control: what was
                             copied and what may be kept. Sensitivity is

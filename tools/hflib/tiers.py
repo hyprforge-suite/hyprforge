@@ -12,6 +12,7 @@ exactly one gate here — a test no gate names would never run.
 """
 
 import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -142,6 +143,32 @@ def _icons() -> str | None:
     return None if have("gsettings") else "gsettings not available to name the icon theme"
 
 
+def _pulse_socket() -> str | None:
+    """Asks what the sound-server tests ask: is there a Pulse socket.
+
+    The places `pulseaudio::socket_path_from_env` looks, in its order:
+    `$PULSE_SERVER` when it names a `unix:` socket, then
+    `$PULSE_RUNTIME_PATH/pulse/native`, then `$XDG_RUNTIME_DIR/pulse/native`.
+    Like the client, the first one that is named decides: it does not go on to
+    the next when that one is missing. Not systemd: a real PulseAudio serves
+    the same socket, and socket activation means `pipewire-pulse.service` can
+    be inactive while the socket answers.
+    """
+    server = os.environ.get("PULSE_SERVER", "")
+    if server.startswith("unix:"):
+        path = Path(server[len("unix:") :])
+    elif os.environ.get("PULSE_RUNTIME_PATH"):
+        path = Path(os.environ["PULSE_RUNTIME_PATH"]) / "pulse/native"
+    else:
+        path = Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent")) / "pulse/native"
+    try:
+        if stat.S_ISSOCK(path.stat().st_mode):
+            return None
+    except OSError:
+        pass
+    return "no PulseAudio-protocol socket (is pipewire-pulse running?)"
+
+
 def _always() -> str | None:
     return None
 
@@ -194,6 +221,12 @@ GATES: list[Gate] = [
         "live",
         "binary_id(hyprforge-power::live_power_profiles)",
         _systemd_active("power-profiles-daemon"),
+    ),
+    Gate(
+        "the sound server",
+        "live",
+        "binary_id(hyprforge-audio::live_sound_server)",
+        _pulse_socket,
     ),
     Gate(
         "fprintd",
