@@ -47,7 +47,14 @@ left, and move an item back to its section if it stops.
   seven questions answered as suggested (startup apps in Settings; the
   charge limit a row on Battery; Night light a section of Displays; Bar
   and tray ships with Tray only; Advanced always in the sidebar). Step 3
-  is design, one section at a time, starting with the shell and Power.
+  is design, one section at a time. The first is approved (2026-12-01):
+  the shell and its sixteen rules, and Power's two pages, "Battery and
+  power" and "Sleep and hibernate", thirty rows, in
+  `.forge/settings/design-power.json`, every choice in it as recommended
+  but one (the sleep record belongs to the power service or procman's
+  recorder, not the tray). The user on approving: "we need to make sure
+  it does not look overly AI and nothing is overly explained". A visual
+  mock is next, then the next section.
   Feeding it: `.forge/specs/settings-staged.md` (nothing applies
   instantly; what waits for Apply settled, all eight as suggested) and `.forge/specs/sleep-hibernate.md` (what
   sleep does today and what better takes). *Added 2026-12-01.*
@@ -236,8 +243,8 @@ Open work Claude can do unattended. Nothing here blocks a release.
   Restart, Shut down; a hold forces off; the four idle switches are
   turned off by a repair; and the low-battery warning and controller
   watcher live in a new power service, not the tray — which changes
-  where passes 3 and 5 of the spec put them. Open: what a tap of the
-  power button does at the lock screen. *Added 2026-12-01.*
+  where passes 3 and 5 of the spec put them. At the lock and login screens a tap of the power button
+  opens nothing and highlights the power mark. *Added 2026-12-01.*
 - [feature] **Performance while a game runs, and back afterwards.** The
   user, 2026-12-01: "In that new power daemon can we have it auto swithc
   to performance when a game is starting or running and revert after?"
@@ -250,7 +257,11 @@ Open work Claude can do unattended. Nothing here blocks a release.
   launches, Wine and Proton, a window that says its content is a game,
   a controller in use — and answering GameMode's own D-Bus name, so a
   game that asks for it gets ours. It goes in the new power service with
-  the low-battery warning. *Added 2026-12-01.*
+  the low-battery warning. The user's calls: on battery too; a game is
+  anything Steam, Lutris, Heroic or Bottles launched, anything under
+  Wine or Proton, anything asking for GameMode, and apps the user lists
+  (a controller alone does not count); GameMode is left alone and only
+  listened to; a pop-up says so both ways. *Added 2026-12-01.*
 - [feature] **State pop-ups: volume, brightness and every other change.**
   The user, 2026-12-01: "those volume and birghtness popups would be
   amzing! any other state change popups would be soo nice too". One
