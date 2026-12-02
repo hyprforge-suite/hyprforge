@@ -127,15 +127,20 @@ someone watching the screen. Ranked by what each one unblocks.
   drag done first, then `coredumpctl list hyprforge-files` showing
   nothing new, and the window still closing at once. *Added 2026-10-17.*
 - [check] **Apply the idle repair, then leave it idle with Keep awake
-  on.** Two Set up steps are written (2026-12-01, local `forge/sleep-wins`
-  branches here and in `crates/hyprforge-settings`, pushed nowhere): "Let
-  videos, games and Keep awake keep the screen on", which turns off the
-  four "even while something is blocking idle" switches in the user's
-  `idle.toml`, and "Stop dimming a keyboard light this machine doesn't
-  have". Both undo. After applying: Keep awake on, six minutes idle, and
-  the screen must not dim, lock or go black; `idle.toml` has no
-  `ignore_inhibit = true` left. A step that also does anything else, or
-  whose light cannot be judged, is left alone. *Added 2026-12-01.*
+  on.** Two Set up steps are written (local `forge/sleep-wins` and
+  `forge/keep-awake-split` branches, pushed nowhere): "Let videos, games
+  and other apps keep the screen on", which turns off the four "even
+  while something is blocking idle" switches in the user's `idle.toml`,
+  and "Stop dimming a keyboard light this machine doesn't have". Both
+  undo. Keep awake changed with them, on the recommended answer and
+  still the user's to confirm: plain Keep awake only stops the computer
+  sleeping, and "Keep the screen on too" appears beside it while it is
+  on. After installing: toggle Keep awake off and on once (a holder left
+  running by the old tray still holds the screen), apply the repair,
+  leave it six minutes — the screen dims and locks and the machine does
+  not sleep; tick "Keep the screen on too" and nothing dims. Watch for a
+  password prompt behind the lock at thirty minutes, when the sleep step
+  is refused. *Added 2026-12-01.*
 - [chore] **The keep-awake list tells the truth now; merge it.** Only a
   program really holding the machine awake is listed: a logind inhibitor
   in `block` mode on `idle` or `sleep` (`InhibitorInfo::keeps_awake`).

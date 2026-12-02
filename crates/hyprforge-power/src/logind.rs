@@ -134,16 +134,19 @@ impl LogindBackend {
 #[async_trait::async_trait]
 impl InhibitBackend for LogindBackend {
     async fn take(&self, what: WhatSet, who: &str, why: &str) -> Result<(), InhibitError> {
-        // Already holding one: leave it alone. Taking a second lock here
-        // would mean this backend now holds two descriptors for one
-        // logical "keep awake" state, and a caller that releases once
-        // would find the machine still inhibited by the other.
-        if self.held.lock().unwrap().is_some() {
+        // Already holding exactly this: leave it alone. A second lock
+        // would mean two descriptors for one logical "keep awake" state,
+        // and a caller that releases once would find the machine still
+        // inhibited by the other.
+        if self.held.lock().unwrap().as_ref().is_some_and(|(_, held)| *held == what) {
             return Ok(());
         }
 
         let manager = self.manager().await?;
         let fd = bounded(TIMEOUT, manager.inhibit(&what.to_arg(), who, why, MODE_BLOCK)).await?;
+        // A different set replaces the old one *after* the new is held:
+        // assigning drops the old descriptor only now, so the machine is
+        // never without a lock in between.
         *self.held.lock().unwrap() = Some((fd, what));
         Ok(())
     }

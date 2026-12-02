@@ -169,6 +169,31 @@ async fn every_inhibitor_logind_lists_is_either_block_or_delay() {
     }
 }
 
+/// Keep awake's mode lives only in the holder's row in logind's list, so
+/// whatever is running must read as one of the two modes. Read-only:
+/// never calls `take`, `release` or `set`.
+#[tokio::test]
+#[ignore = "live (systemd-logind): changes nothing"]
+async fn a_running_keep_awake_holder_is_read_as_one_of_the_two_modes() {
+    use std::os::unix::fs::MetadataExt;
+    let Some(backend) = backend().await else { return };
+    let inhibitors = match backend.list_inhibitors().await {
+        Ok(inhibitors) => inhibitors,
+        Err(e) => {
+            eprintln!("{SKIP_MARKER} logind would not list inhibitors ({e})");
+            return;
+        }
+    };
+    let uid = std::fs::metadata("/proc/self").expect("/proc/self").uid();
+    match hyprforge_power::keep_awake::held(&inhibitors, uid) {
+        Some(what) => {
+            let arg = what.to_arg();
+            assert!(arg == "sleep" || arg == "sleep:idle", "keep awake holds {arg:?}");
+        }
+        None => eprintln!("{SKIP_MARKER} no keep awake holder running"),
+    }
+}
+
 /// `Inhibit` itself is never called in this file — see the module-level
 /// doc comment for why holding a real, system-wide lock is not a risk
 /// worth taking in an unattended test. This test only pins that the

@@ -52,7 +52,9 @@ daemon it ended whenever the daemon restarted — "keep awake does
 nothing", with nothing anywhere saying why. `keep_awake` gives the
 descriptor a process of its own, found again through logind's own list
 of inhibitors, so it lasts until it is turned off and every program
-that shows it agrees whether it is on.
+that shows it agrees whether it is on. Which mode it is in — plain,
+which only stops sleep, or with the screen too — is the holder's own
+`what` in that list, read back by `keep_awake::held`.
 
 # The one fact the battery and profile backends follow from
 

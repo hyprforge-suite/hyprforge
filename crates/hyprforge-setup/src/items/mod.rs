@@ -354,8 +354,8 @@ pub static ITEMS: [Item; 28] = [
     ),
     Item::new(
         "idle-inhibitors",
-        "Let videos, games and Keep awake keep the screen on",
-        "Some of your idle steps are set to run even while a video, a game or Keep awake is keeping the screen on, so the screen dims, locks or goes black in the middle of a film. This turns that off for each of them.",
+        "Let videos, games and other apps keep the screen on",
+        "Some of your idle steps run even while a video, a game or another app asks to keep the screen on, so the screen dims, locks or goes black in the middle of a film. This turns that off for each of them.",
         true,
         Kind::IdleInhibitors,
     ),

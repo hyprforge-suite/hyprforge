@@ -1,5 +1,5 @@
-//! Idle steps that run even while a video, a game or Keep awake is keeping
-//! the screen on.
+//! Idle steps that run even while a video, a game or anything else is
+//! asking to keep the screen on.
 //!
 //! hypridle skips its timers while anything blocks idle, which is how a
 //! film keeps the screen lit. A listener with `ignore_inhibit = true` opts
@@ -22,7 +22,7 @@ pub(super) fn check(cx: &Cx<'_>) -> State {
     match load(cx) {
         Err(why) => State::Unknown { why },
         Ok(s) if s.ignoring_inhibitors().is_empty() => State::Done,
-        Ok(_) => State::Todo { what: "Let videos, games and Keep awake keep the screen on".to_string() },
+        Ok(_) => State::Todo { what: "Let videos, games and other apps keep the screen on".to_string() },
     }
 }
 

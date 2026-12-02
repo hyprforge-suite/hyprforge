@@ -592,7 +592,7 @@ fn every_step_that_ignores_what_keeps_the_screen_on_is_switched_off_and_undo_swi
     let settings = hyprforge_ecosystem::idle::Settings { listeners: before.clone(), ..Default::default() };
     hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
     let State::Todo { what } = r.state("idle-inhibitors") else { panic!() };
-    assert_eq!(what, "Let videos, games and Keep awake keep the screen on");
+    assert_eq!(what, "Let videos, games and other apps keep the screen on");
 
     r.apply("idle-inhibitors").unwrap();
     assert!(idle_settings(&r).listeners.iter().all(|l| !l.ignore_inhibit));
@@ -602,6 +602,24 @@ fn every_step_that_ignores_what_keeps_the_screen_on_is_switched_off_and_undo_swi
     r.undo("idle-inhibitors").unwrap();
     assert_eq!(idle_settings(&r).listeners, before);
     assert!(r.read(&r.env.idle_conf()).contains("ignore_inhibit = true"));
+}
+
+/// Keep awake no longer holds the screen on (plain Keep awake only stops
+/// sleep), so a repair that named it would promise something that is not
+/// true: the screen would still dim and lock under it.
+#[test]
+fn the_screen_repair_promises_only_that_what_asks_can_keep_the_screen_on() {
+    let r = rig();
+    let item = item("idle-inhibitors").expect("the item exists");
+    let settings = hyprforge_ecosystem::idle::Settings {
+        listeners: vec![step(150, "brightnessctl -s set 10%", true)],
+        ..Default::default()
+    };
+    hyprforge_ecosystem::storage::save(&r.env.idle_toml(), &settings).unwrap();
+    let State::Todo { what } = r.state("idle-inhibitors") else { panic!() };
+    for text in [item.label, item.why, what.as_str()] {
+        assert!(!text.contains("Keep awake"), "names Keep awake: {text}");
+    }
 }
 
 /// Only the flag changes: a step that never had it, the general block and

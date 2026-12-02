@@ -464,8 +464,8 @@ impl Settings {
 // what they changed.
 
 impl Settings {
-    /// Listeners that run even while a video, a game or Keep awake is
-    /// holding the screen on, with what to say about it. A warning, never
+    /// Listeners that run even while a video, a game or anything else is
+    /// keeping the screen on, with what to say about it. A warning, never
     /// a filter: see the note above.
     ///
     /// hypridle skips every timer while something blocks idle, so a
@@ -480,7 +480,7 @@ impl Settings {
             .map(|(i, _)| {
                 (
                     i,
-                    "Runs even while a video, a game or Keep awake is keeping the screen on".to_string(),
+                    "Runs even while a video, a game or anything else is keeping the screen on".to_string(),
                 )
             })
             .collect()

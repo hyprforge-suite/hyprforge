@@ -68,8 +68,9 @@ impl WhatSet {
         WhatSet(whats.into_iter().collect())
     }
 
-    /// The "keep awake" toggle this crate exists for: block sleep and
-    /// idle, leaving shutdown and the hardware keys alone.
+    /// Sleep and idle, leaving shutdown and the hardware keys alone:
+    /// `keep_awake::Mode::MachineAndScreen`. Plain keep awake, which lets
+    /// the screen dim and lock, is `keep_awake::Mode::Machine`.
     pub fn keep_awake() -> Self {
         WhatSet::new([What::Sleep, What::Idle])
     }
@@ -123,6 +124,12 @@ impl InhibitorInfo {
     /// request, so on a one-user machine it does not stop that user's
     /// suspend. A `block` on `handle-lid-switch` alone is not counted
     /// either, though it does stop a lid close from suspending.
+    ///
+    /// One predicate serves both words: a `block` on `sleep` makes logind
+    /// refuse the suspend, and a `block` on `idle` stops hypridle and with
+    /// it every idle-triggered sleep. It is not the test for "does this
+    /// stop the Sleep button" — an `idle`-only block does not; that
+    /// wants the word `sleep`.
     pub fn keeps_awake(&self) -> bool {
         self.mode == "block" && self.what.split(':').any(|word| word == "idle" || word == "sleep")
     }

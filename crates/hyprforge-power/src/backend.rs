@@ -26,11 +26,14 @@ use crate::types::{
 pub trait InhibitBackend: Send + Sync {
     /// Takes an inhibit covering `what`, holding it internally.
     ///
-    /// A no-op — not an error, and not a second file descriptor — when
-    /// this backend already holds one: the "keep awake" toggle this crate
-    /// is for has exactly one on/off state, and taking a second lock on
-    /// top of the first would only make releasing it require closing two
-    /// descriptors instead of one for no benefit.
+    /// - Holding exactly this set: a no-op — not an error, and not a
+    ///   second file descriptor. The "keep awake" toggle this crate is for
+    ///   has one state, and a second lock on top of the first would only
+    ///   make releasing it take two closes.
+    /// - Holding a *different* set: the new hold is taken first and the
+    ///   old one let go after, so there is never a moment with nothing
+    ///   held in which the machine could sleep.
+    /// - Holding nothing: take it.
     async fn take(&self, what: WhatSet, who: &str, why: &str) -> Result<(), InhibitError>;
 
     /// Releases the inhibit this backend holds, if any.
@@ -175,6 +178,29 @@ pub mod mock {
             ("sleep", "Realtime Kit", "Demote realtime scheduling and stop canary.", "delay", 0, 1102),
         ];
 
+        /// This user's own keep awake holder as `ListInhibitors` listed it
+        /// on 2026-12-01 (what, who, why, mode, uid, pid), started by an
+        /// older tray: it blocks `sleep:idle`.
+        pub const KEEP_AWAKE_HOLDER_2026_12_01: (&str, &str, &str, &str, u32, u32) =
+            ("sleep:idle", "Hyprforge keep awake", "Keep awake is on", "block", 1000, 931789);
+
+        /// That holder's `/proc/<pid>/cmdline`, read the same day.
+        pub const KEEP_AWAKE_HOLDER_CMDLINE_2026_12_01: &[u8] =
+            b"/usr/local/bin/hyprforge-trayd\0--hold-keep-awake\0";
+
+        /// [`KEEP_AWAKE_HOLDER_2026_12_01`] as `list_inhibitors` returns it.
+        pub fn keep_awake_holder_2026_12_01() -> InhibitorInfo {
+            let (what, who, why, mode, uid, pid) = KEEP_AWAKE_HOLDER_2026_12_01;
+            InhibitorInfo {
+                what: what.into(),
+                who: who.into(),
+                why: why.into(),
+                mode: mode.into(),
+                uid,
+                pid,
+            }
+        }
+
         /// [`LIST_INHIBITORS_2026_12_01`] as `list_inhibitors` returns it.
         pub fn list_inhibitors_2026_12_01() -> Vec<InhibitorInfo> {
             LIST_INHIBITORS_2026_12_01
@@ -225,12 +251,15 @@ pub mod mock {
         async fn take(&self, what: WhatSet, _who: &str, _why: &str) -> Result<(), InhibitError> {
             self.guard()?;
             let mut held = self.held.lock().unwrap();
-            if held.is_some() {
-                // Already holding one: this must not replace it, because
-                // replacing it is exactly the "drop the fd, lose the
-                // inhibit" bug this module exists to prevent.
+            if held.as_ref() == Some(&what) {
+                // The same set again: this must not open a second lock,
+                // because replacing one with itself is exactly the "drop
+                // the fd, lose the inhibit" bug this module exists to
+                // prevent.
                 return Ok(());
             }
+            // A different set replaces it. The real backends take the new
+            // hold before letting the old go; here the swap is one step.
             *held = Some(what);
             *self.takes.lock().unwrap() += 1;
             Ok(())
@@ -477,19 +506,27 @@ mod tests {
     use crate::types::What;
 
     #[tokio::test]
-    async fn taking_an_inhibit_twice_does_not_lose_the_first_handle() {
+    async fn taking_a_different_set_replaces_the_one_held_and_the_same_set_does_not() {
+        let backend = MockBackend::new();
+        backend.take(WhatSet::new([What::Sleep]), "hyprforge", "x").await.unwrap();
+        backend.take(WhatSet::keep_awake(), "hyprforge", "x").await.unwrap();
+        assert_eq!(backend.held().await.unwrap(), Some(WhatSet::keep_awake()));
+        assert_eq!(*backend.takes.lock().unwrap(), 2);
+        backend.take(WhatSet::keep_awake(), "hyprforge", "x").await.unwrap();
+        assert_eq!(*backend.takes.lock().unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn taking_the_same_set_twice_opens_one_lock_not_two() {
         let backend = MockBackend::new();
         backend.take(WhatSet::keep_awake(), "hyprforge", "keep awake").await.unwrap();
-        backend
-            .take(WhatSet::new([What::Sleep]), "hyprforge", "a second request")
-            .await
-            .unwrap();
+        backend.take(WhatSet::keep_awake(), "hyprforge", "a second request").await.unwrap();
 
         // Only one lock was ever actually opened — the second `take`
-        // found one already held and left it alone.
+        // found the same set already held and left it alone, rather than
+        // taking a second descriptor. (A *different* set replaces it; see
+        // the next test.)
         assert_eq!(*backend.takes.lock().unwrap(), 1);
-        // And what is held is still the first request's set, not the
-        // second one silently overwriting it.
         assert_eq!(backend.held().await.unwrap(), Some(WhatSet::keep_awake()));
     }
 
