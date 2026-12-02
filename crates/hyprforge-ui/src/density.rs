@@ -384,7 +384,18 @@ fn page_title_size_for(density: Density) -> f32 {
 
 /// The widest a page's content column grows in Comfortable, and what the
 /// bar along a page's foot keeps its contents inside.
+///
+/// The 100% dimension, **unscaled**. A column is a layout dimension like
+/// every other and grows with the font scale, so what draws or aligns
+/// with it asks [`content_column_max`].
 pub const CONTENT_COLUMN_MAX: f32 = 760.0;
+
+/// The widest a page's content column grows, at `scale`: what the
+/// Apply bar's contents line up with, and what a shell caps its column at
+/// so the two agree at 125% as at 100%.
+pub fn content_column_max(scale: FontScale) -> f32 {
+    scale.apply(CONTENT_COLUMN_MAX)
+}
 
 #[cfg(test)]
 mod tests {

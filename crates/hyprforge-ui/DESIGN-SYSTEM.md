@@ -111,7 +111,7 @@ the rest of the binary.
 | `outer_radius`, `card_radius`, `row_height`, `bar_height` | unchanged | unchanged |
 | `page_title_size` (new, unscaled) | 20 | 28, on a 34 line |
 | `VALUE_TEXT_BASE` (new): values, hints, control text | n/a | 14 |
-| `CONTENT_COLUMN_MAX` (new) | n/a | 760 |
+| `CONTENT_COLUMN_MAX` (new, the unscaled 100% base) and `content_column_max` (that, through the font scale: what the bars and a page's column both ask) | n/a | 760 |
 | a setting row's label / hint (unscaled) | 13.5 / 11.7 | 15 / 14 |
 | `status_dot` | 7 | 6 |
 | `section_label` | spaced capitals, dim, 11.05 | as written, 14 semibold, text colour |
@@ -143,6 +143,7 @@ machine:
 - `nav` (back/forward/up, and down: with forward, a disclosure's open and closed — the process manager's app rows), `sidebar`, `side_panel`
 - `view` (list/grid/columns)
 - `page` (each Settings page)
+- `Mark` with `mark` (marks that are no page: `Check`, the tick on the Undo bar; `#[non_exhaustive]`, more arrive with the shell)
 - `signal` (with `signal_bars`, the strength-to-bars rule), `battery`
 - `eject` (a triangle over a bar: a mounted drive's row in Files' sidebar)
 - `star` (a filled five-pointed star: a starred file's corner in Files' listing and grid)
@@ -157,9 +158,9 @@ Each is `hyprforge_ui::widgets::<name>`.
 | Selection | `selectable_row_style`: the one rule, accent means selected and hover never shares it. `Tint` for a row mark's role |
 | Fields | `inset_field_style` (the recessed box Files' path bar and every search share), `inset_input_style`, `search_field`, and `token_field`: a search field holding finished tokens between the magnifier and the cursor (Files' `ext:rs` chips) |
 | Under a field | `anchored` (an `Anchored`): hangs one element under another, at its width, as an overlay; placed from the anchor's own layout, because a window cannot ask where a widget landed. `suggestions` (of `Suggestion` rows): the list that hangs there, with a heading line, an empty message and the shared row look |
-| Controls | `toggle` and `toggle_style`, `value_slider`, `stepped_slider` with `step_index`, `slider_style`, `segmented`, `segmented_choice`, `segment_style` with `SegmentLook`, `dropdown_style`, `dropdown_menu_style`, `tri_state` |
-| Buttons | `primary_button`, `secondary_button`, `danger_button` |
-| Layout | `section`, `divider`, `vertical_divider`, `split_handle` (a draggable `vertical_divider`, `SPLIT_HANDLE_WIDTH` wide; `split_ratio` is where a drag leaves it), `row_field`, `page_header`, `setting_list`, `setting_row`, `SettingRow` (the same row built a part at a time), `setting_row_style`, `hero_card`, `status_dot`, `pending_bar`, `pending_label` |
+| Controls | `toggle` and `toggle_style` (24 tall in Comfortable; iced draws the track twice as wide, so 48, where the design drew 44), `value_slider`, `stepped_slider` with `step_index`, `slider_style` (in Comfortable the track is width M and the readout stands before it, dim; an empty readout draws nothing), `segmented`, `segmented_choice` (in Comfortable equal segments filling width L for three or more options and M for two), `segment_style` with `SegmentLook`, `dropdown_style`, `dropdown_menu_style`, `tri_state`. **`dropdown`** and **`text_field`**: iced's `pick_list` and `text_input` at one `control_height` and a `ControlWidth` class (S 120, M 240, L 360), never a raw number, 14 text, the inset look; in Compact they take `field_height`. Every one of these, the buttons and the search field is one height in Comfortable (36) and their right edges meet the setting rows' (a row's end less its 4 padding) |
+| Buttons | `primary_button`, `secondary_button`, `danger_button`: in Comfortable one control tall, 14 text, padded 16 a side, at least `BUTTON_MIN_WIDTH` (96) wide through a strut inside the button, so a longer word still hugs |
+| Layout | `section`, `divider`, `vertical_divider`, `split_handle` (a draggable `vertical_divider`, `SPLIT_HANDLE_WIDTH` wide; `split_ratio` is where a drag leaves it), `row_field`, `page_header`, `setting_list`, `setting_row`, `SettingRow` (the same row built a part at a time), `setting_row_style`, `hero_card`, `status_dot`, `pending_bar`, `undo_bar`, `pending_label`. In Comfortable `pending_bar` and `undo_bar` are one 64 band on the `card` surface with an opaque `card_border` line across the top (the approved picture, `s06.png` and `mock-c.html`; the spec's sentence said the sidebar fill and the 55% hairline, which the picture does not show), the content held to `content_column_max` and 4 in from each edge of it; `undo_bar` is the same frame after an Apply, a tick and what was saved with Undo, or the reason there is no Undo and no button |
 | Navigation | `nav_sidebar` (of `NavGroup`s of `NavItem`s) and `nav_row`: an app's places down its left side, grouped under spaced-caps labels, each an optional mark, its name and an optional badge, the chosen one in the selection fill — Settings' pages and the process manager's tabs. `nav_rail`: the same groups collapsed to a `NAV_RAIL_WIDTH` strip of their marks, the name in a tooltip and a badge as a dot (Settings' collapsed sidebar). `sidebar_toggle`: the show/hide square, filled while it shows |
 | Panels | `panel_tabs`: words across a docked panel's top, the chosen one over an accent underline. `fact_row` and `fact`: a dim label at a fixed width and its value beside it, so a panel's values line up (Files' Properties inspector). `stat_tile`: the same fact as a figure — dim label, the figure at 18, a dim note, no card — for a grid of a few facts read at a glance; `warn` puts the figure in the warning colour (Processes' Performance page) |
 | Badges | `chip` (something the system says about a row, in a state colour), `removable_chip` (something the person typed and can take back: neutral, with a ×), `keycap` |

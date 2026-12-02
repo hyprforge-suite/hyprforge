@@ -82,12 +82,17 @@ pub fn setting_list<'a, Message: 'a>(
 
 /// One pixel of [`theme::hairline`], `indent` in from the left.
 fn hairline<'a, Message: 'a>(indent: f32) -> Element<'a, Message> {
+    rule(indent, theme::hairline())
+}
+
+/// One pixel line in `color`, `indent` in from the left.
+fn rule<'a, Message: 'a>(indent: f32, color: iced::Color) -> Element<'a, Message> {
     container(
         container(Space::new())
             .width(Length::Fill)
             .height(Length::Fixed(1.0))
-            .style(|_t: &iced::Theme| container::Style {
-                background: Some(Background::Color(theme::hairline())),
+            .style(move |_t: &iced::Theme| container::Style {
+                background: Some(Background::Color(color)),
                 ..container::Style::default()
             }),
     )
@@ -359,34 +364,135 @@ pub fn pending_bar<'a, Message: Clone + 'a>(
     on_apply: Message,
     scale: FontScale,
 ) -> Element<'a, Message> {
-    let mut info = row![
-        status_dot(Tint::Warning, scale),
-        scaled_text(summary, density::META_TEXT_BASE, scale).color(theme::text()),
-    ]
-    .spacing(spacing::SM)
-    .align_y(iced::Alignment::Center);
+    let comfortable = density::active() == Density::Comfortable;
+    let size = if comfortable { density::ROW_TEXT_BASE } else { density::META_TEXT_BASE };
+    let mut info = row![status_dot(Tint::Warning, scale), scaled_text(summary, size, scale).color(theme::text())]
+        .spacing(spacing::SM)
+        .align_y(iced::Alignment::Center);
     if let Some(preview) = preview {
         info = info.push(config_line(preview, scale));
     }
-    let mut actions = row![].spacing(spacing::SM).align_y(iced::Alignment::Center);
+    let mut actions = row![].spacing(bar_actions_gap()).align_y(iced::Alignment::Center);
     if let Some(discard) = on_discard {
         actions = actions.push(secondary_button("Discard").on_press(discard));
     }
     actions = actions.push(primary_button("Apply").on_press(on_apply));
-    container(
-        row![info.width(Length::Fill), actions]
-            .spacing(spacing::SM)
-            .align_y(iced::Alignment::Center),
-    )
-    .padding([spacing::SM, spacing::MD])
-    .width(Length::Fill)
-    .style(|_t: &iced::Theme| container::Style {
-        background: Some(Background::Color(surface::sidebar())),
-        border: Border { width: 1.0, color: surface::card_border(), ..Border::default() },
-        ..container::Style::default()
-    })
-    .into()
+    bar_frame(info, actions, scale)
 }
+
+/// What the right of an [`undo_bar`] holds.
+#[derive(Debug, PartialEq, Eq)]
+enum UndoOffer<Message> {
+    /// Undo, pressed to send this.
+    Button(Message),
+    /// Why there is no Undo.
+    Reason(String),
+    /// Neither: the change simply is not undoable and says nothing.
+    Nothing,
+}
+
+/// A refusal is a sentence, never a button that does nothing, and an
+/// offer wins over a note: a page that can undo has nothing to excuse.
+fn undo_offer<Message>(on_undo: Option<Message>, note: Option<String>) -> UndoOffer<Message> {
+    match (on_undo, note) {
+        (Some(undo), _) => UndoOffer::Button(undo),
+        (None, Some(note)) => UndoOffer::Reason(note),
+        (None, None) => UndoOffer::Nothing,
+    }
+}
+
+/// The bar after an Apply: what was saved, and Undo while it is offered.
+///
+/// The same frame as [`pending_bar`], so the two read as one bar that
+/// changes state: a tick and `summary` on the left, and on the right
+/// Undo while `on_undo` is `Some`. When the page cannot honestly take the
+/// change back, `on_undo` is `None` and `note` says why instead.
+pub fn undo_bar<'a, Message: Clone + 'a>(
+    summary: String,
+    on_undo: Option<Message>,
+    note: Option<String>,
+    scale: FontScale,
+) -> Element<'a, Message> {
+    let comfortable = density::active() == Density::Comfortable;
+    let size = if comfortable { density::ROW_TEXT_BASE } else { density::META_TEXT_BASE };
+    let tick = crate::glyph::mark(crate::glyph::Mark::Check, scale.apply(if comfortable { 20.0 } else { 16.0 }), theme::text());
+    let mut info = row![tick, scaled_text(summary, size, scale).color(theme::text())]
+        .spacing(spacing::SM)
+        .align_y(iced::Alignment::Center);
+    let mut actions = row![].spacing(bar_actions_gap()).align_y(iced::Alignment::Center);
+    match undo_offer(on_undo, note) {
+        UndoOffer::Button(undo) => actions = actions.push(secondary_button("Undo").on_press(undo)),
+        UndoOffer::Reason(note) => info = info.push(super::meta_text(note, size, scale)),
+        UndoOffer::Nothing => {}
+    }
+    bar_frame(info, actions, scale)
+}
+
+/// The gap between a bar's buttons: 8 in Compact, 12 in Comfortable.
+fn bar_actions_gap() -> f32 {
+    match density::active() {
+        Density::Compact => spacing::SM,
+        Density::Comfortable => spacing::MS,
+    }
+}
+
+/// The frame both bars share. Compact is the bar this crate always drew:
+/// padded, outlined, content filling the width. Comfortable is the
+/// approved picture's: a 64 band on the `card` surface with an opaque
+/// `card_border` line across its top (the spec's sentence said `sidebar`
+/// and a 55% hairline; the mock and `s06.png` it was written from do
+/// not), its content held to the page's column — [`density::content_column_max`],
+/// scaled with the page it must line up with — and 4 in from each edge of
+/// it, the same 4 a row's control ends short of the column by, so the
+/// buttons end under the controls above them.
+fn bar_frame<'a, Message: Clone + 'a>(
+    info: iced::widget::Row<'a, Message>,
+    actions: iced::widget::Row<'a, Message>,
+    scale: FontScale,
+) -> Element<'a, Message> {
+    match density::active() {
+        Density::Compact => container(
+            row![info.width(Length::Fill), actions]
+                .spacing(spacing::SM)
+                .align_y(iced::Alignment::Center),
+        )
+        .padding([spacing::SM, spacing::MD])
+        .width(Length::Fill)
+        .style(|_t: &iced::Theme| container::Style {
+            background: Some(Background::Color(surface::sidebar())),
+            border: Border { width: 1.0, color: surface::card_border(), ..Border::default() },
+            ..container::Style::default()
+        })
+        .into(),
+        Density::Comfortable => {
+            let content = container(
+                row![info.width(Length::Fill), actions]
+                    .spacing(spacing::MS)
+                    .align_y(iced::Alignment::Center),
+            )
+            .padding([0.0, scale.apply(row_padding_for(Density::Comfortable))])
+            .width(Length::Fill)
+            .max_width(density::content_column_max(scale));
+            let band = container(content)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Center);
+            container(column![rule(0.0, surface::card_border()), band].height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fixed(scale.apply(BAR_HEIGHT_COMFORTABLE)))
+                .style(|_t: &iced::Theme| container::Style {
+                    background: Some(Background::Color(surface::card())),
+                    ..container::Style::default()
+                })
+                .into()
+        }
+    }
+}
+
+/// The Apply and Undo bars' total height in Comfortable, at 100%,
+/// hairline included.
+const BAR_HEIGHT_COMFORTABLE: f32 = 64.0;
 
 #[cfg(test)]
 mod tests {
@@ -474,7 +580,7 @@ mod tests {
             // gutter: nothing at the left edge, ink past it.
             let line_y = 64.5;
             assert_ne!(pixel(200.0, line_y), vec![0, 0, 0], "a hairline between rows 0 and 1");
-            assert_eq!(pixel(4.0, line_y), vec![0, 0, 0], "starting at the label, not the edge");
+            assert_eq!(pixel(4.0, line_y), vec![0, 0, 0], "starting at the gutter, 4 before the label, not the edge");
             // And none above the first row.
             assert_eq!(pixel(200.0, 0.5), vec![0, 0, 0]);
         });
@@ -484,8 +590,13 @@ mod tests {
     fn a_comfortable_row_is_64_tall_and_grows_for_a_hint_rather_than_clipping_it() {
         density::testing::with(Density::Comfortable, || {
             let scale = FontScale::default();
-            let mut plain = empty_row(0);
-            assert_eq!(measure(&mut plain, 400.0).height, 64.0);
+            // The floor is 64 at every scale the user can pick, to a
+            // hair: it is scaled, and 1.25 and 1.6 are not round.
+            for s in [1.0f32, 1.25, 1.6] {
+                let mut plain = setting_row(0, "Label", None, Space::new().width(Length::Fixed(10.0)), FontScale(s));
+                let height = measure(&mut plain, 400.0).height;
+                assert!((height - 64.0 * s).abs() < 0.01, "a one-line row is {height} tall at {s}");
+            }
 
             let tall_hint: Element<'_, ()> = Space::new().height(Length::Fixed(90.0)).into();
             let mut with_hint: Element<'_, ()> =
@@ -539,6 +650,107 @@ mod tests {
             let lit = ink_box(&ink(make(), 300, height.ceil() as u32)).expect("the rig drew nothing");
             assert!(lit.y >= 12.0 - 1.0, "ink starts {} from the top", lit.y);
             assert!(height - (lit.y + lit.height) >= 12.0 - 1.0, "ink ends {} from the bottom", height - (lit.y + lit.height));
+        });
+    }
+
+    // --- the bars ----------------------------------------------------------
+
+    fn apply_bar() -> Element<'static, ()> {
+        pending_bar("1 change not applied".into(), None, Some(()), (), FontScale::default())
+    }
+
+    fn undo(offer: Option<()>, note: Option<&str>) -> Element<'static, ()> {
+        undo_bar("Saved".into(), offer, note.map(String::from), FontScale::default())
+    }
+
+    #[test]
+    fn the_apply_bar_is_64_tall_and_its_buttons_end_on_the_column_edge() {
+        density::testing::with(Density::Comfortable, || {
+            // The column is 760 at 100% and scales with the font, the way
+            // a page's own column does; the bar must meet it at both. The
+            // 4px a control ends short of the edge scales too. (Buttons
+            // take the theme's scale, not this one, so only the edges and
+            // the height are asked here.)
+            for (s, window) in [(1.0f32, 1000u32), (1.25, 1400)] {
+                let scale = FontScale(s);
+                let bar = || pending_bar("1 change not applied".into(), None, Some(()), (), scale);
+                let mut measured = bar();
+                assert_eq!(measure(&mut measured, window as f32).height, 64.0 * s);
+                let pixels = ink(bar(), window, 90);
+                // The band itself runs the whole window: ink at both edges.
+                let lit = ink_box(&pixels).expect("the rig drew nothing");
+                assert!(lit.x < 1.0 && lit.width > window as f32 - 2.0, "the band is {} wide from {}", lit.width, lit.x);
+                let (first, last) = across(&pixels, 32.0 * s).expect("nothing on the band");
+                let column = density::content_column_max(scale);
+                let left = (window as f32 - column) / 2.0;
+                let right = left + column;
+                let pad = 4.0 * s;
+                assert!((last - (right - pad)).abs() <= 1.0, "at {s} the buttons end at {last}, not {}", right - pad);
+                assert!((first - (left + pad)).abs() <= 1.0, "at {s} the dot starts at {first}, not {}", left + pad);
+            }
+        });
+    }
+
+    /// Compact is the bar this crate always drew: outlined, padded 16
+    /// across, the content spread to both. Its positions inside, not only
+    /// its height, so a frame rebuilt for Comfortable cannot move them.
+    #[test]
+    fn a_compact_pending_bar_keeps_its_content_16_in_from_each_edge() {
+        let pixels = ink(pending_bar("1 change".into(), None, Some(()), (), FontScale::default()), 600, 70);
+        let w = pixels.width() as usize;
+        let row = (23.0 * SCALE) as usize * w;
+        let at = |x: usize| pixels.data()[(row + x) * 4..(row + x) * 4 + 3].to_vec();
+        // Past the 1px outline on each side, against the bar's own fill.
+        let (from, to) = ((3.0 * SCALE) as usize, w - (3.0 * SCALE) as usize);
+        let fill = at(from);
+        let lit: Vec<usize> = (from..to).filter(|&x| at(x) != fill).collect();
+        let (first, last) = (lit[0] as f32 / SCALE, (lit[lit.len() - 1] + 1) as f32 / SCALE);
+        assert!((first - 16.0).abs() <= 1.0, "the dot starts at {first}");
+        assert!((last - (600.0 - 16.0)).abs() <= 1.0, "the buttons end at {last}");
+    }
+
+    /// Where, in logical pixels, the first and last pixel across the row
+    /// `y` that differs from the fill at that row's left edge.
+    fn across(pixels: &tiny_skia::Pixmap, y: f32) -> Option<(f32, f32)> {
+        let w = pixels.width() as usize;
+        let row = (y * SCALE) as usize * w;
+        let at = |x: usize| pixels.data()[(row + x) * 4..(row + x) * 4 + 3].to_vec();
+        let fill = at(2);
+        let lit: Vec<usize> = (0..w).filter(|&x| at(x) != fill).collect();
+        Some((*lit.first()? as f32 / SCALE, (*lit.last()? + 1) as f32 / SCALE))
+    }
+
+    #[test]
+    fn the_undo_bar_and_the_apply_bar_are_one_frame_in_two_states() {
+        for density in [Density::Compact, Density::Comfortable] {
+            density::testing::with(density, || {
+                let mut a = apply_bar();
+                let mut u = undo(Some(()), None);
+                let (ah, uh) = (measure(&mut a, 1000.0).height, measure(&mut u, 1000.0).height);
+                assert!((ah - uh).abs() < 0.01, "{density:?}: apply {ah} tall, undo {uh}");
+                let corner = |e: Element<'static, ()>| {
+                    let p = ink(e, 1000, 70);
+                    let i = ((20.0 * SCALE) as usize * p.width() as usize + (10.0 * SCALE) as usize) * 4;
+                    p.data()[i..i + 3].to_vec()
+                };
+                assert_eq!(corner(apply_bar()), corner(undo(Some(()), None)), "{density:?}: the fills differ");
+            });
+        }
+    }
+
+    #[test]
+    fn an_undo_the_page_refused_shows_its_reason_and_no_button() {
+        assert_eq!(undo_offer(Some(1), Some("why".into())), UndoOffer::Button(1), "an offer wins over a note");
+        assert_eq!(undo_offer::<()>(None, Some("why".into())), UndoOffer::Reason("why".into()));
+        assert_eq!(undo_offer::<()>(None, None), UndoOffer::Nothing);
+        // And drawn: with a button the ink reaches the column's right
+        // end, and without one nothing does.
+        density::testing::with(Density::Comfortable, || {
+            let last = |e: Element<'static, ()>| across(&ink(e, 1000, 70), 32.0).expect("nothing on the band").1;
+            let with_button = last(undo(Some(()), None));
+            let refused = last(undo(None, Some("Undo would leave the new picture on DP-2")));
+            assert!((with_button - 876.0).abs() <= 1.5, "the Undo button ends at {with_button}");
+            assert!(refused < 700.0, "a refused undo drew something at {refused}: a button?");
         });
     }
 }

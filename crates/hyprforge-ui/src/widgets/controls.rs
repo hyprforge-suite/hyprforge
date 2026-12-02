@@ -6,11 +6,12 @@
 //! is iced's and stays iced's.
 
 use super::field::inset_field_style;
-use crate::density;
+use crate::density::{self, ControlWidth, Density};
 use crate::theme::{self, surface, FontScale};
 use iced::widget::overlay::menu;
-use iced::widget::{button, container, pick_list, row, slider, text, toggler, Toggler};
-use iced::{Background, Border, Element, Length};
+use iced::widget::text::LineHeight;
+use iced::widget::{button, container, pick_list, row, slider, text, text_input, toggler, PickList, TextInput, Toggler};
+use iced::{Background, Border, Element, Length, Pixels};
 
 // --- toggle ----------------------------------------------------------------
 
@@ -21,6 +22,13 @@ use iced::{Background, Border, Element, Length};
 /// both.
 const TOGGLE_BASE: f32 = 20.0;
 
+/// The Comfortable switch's height. The design drew 44 x 24, which iced's
+/// switch cannot be: its track is exactly twice its height
+/// (`iced_widget` 0.14 `toggler.rs`), so a 24 tall switch is 48 wide.
+/// Writing a switch of our own to win four pixels is what `controls.rs`
+/// rules out, so the height is the design's and the width is iced's.
+const TOGGLE_COMFORTABLE: f32 = 24.0;
+
 /// An on/off switch — what every boolean setting is, rather than a
 /// checkbox.
 ///
@@ -29,7 +37,11 @@ const TOGGLE_BASE: f32 = 20.0;
 /// caller attaches `on_toggle`; a switch without one is drawn disabled,
 /// which is how iced says "you cannot change this here".
 pub fn toggle<'a, Message: 'a>(is_on: bool, scale: FontScale) -> Toggler<'a, Message> {
-    toggler(is_on).size(scale.apply(TOGGLE_BASE)).style(toggle_style)
+    let base = match density::active() {
+        Density::Compact => TOGGLE_BASE,
+        Density::Comfortable => TOGGLE_COMFORTABLE,
+    };
+    toggler(is_on).size(scale.apply(base)).style(toggle_style)
 }
 
 /// The switch's look: the accent when on, the border grey when off, a
@@ -101,6 +113,23 @@ pub fn value_slider<'a, Message: Clone + 'a>(
         .style(slider_style);
     if let Some(release) = on_release {
         track = track.on_release(release);
+    }
+    if density::active() == Density::Comfortable {
+        // The value stands in the row's value position, dim, before the
+        // track, so the track's end is the row's right edge like every
+        // other control's. Nothing is drawn for an empty readout: a
+        // blank slot would push the track off the edge for no reason.
+        let track = track.width(Length::Fixed(density::control_width(ControlWidth::M, scale)));
+        let mut line = row![].spacing(theme::spacing::MS).align_y(iced::Alignment::Center);
+        if !readout.is_empty() {
+            line = line.push(
+                text(readout)
+                    .font(theme::mono_font())
+                    .size(scale.apply(density::VALUE_TEXT_BASE))
+                    .color(theme::text_dim()),
+            );
+        }
+        return line.push(track).into();
     }
     row![
         track,
@@ -235,6 +264,70 @@ pub fn dropdown_menu_style(t: &iced::Theme) -> menu::Style {
     }
 }
 
+/// The line a control's text sits in, at 100%. A control's height is this
+/// plus its padding, so one height holds whatever the font's own line
+/// would have been: iced sizes a dropdown and a field from the text's line
+/// height, and left to its default two of them differ by a pixel.
+const CONTROL_LINE_BASE: f32 = 20.0;
+
+/// The padding above and below the line inside a control that is
+/// [`density::control_height`] tall.
+fn control_padding(scale: FontScale) -> iced::Padding {
+    let vertical = ((density::control_height(scale) - scale.apply(CONTROL_LINE_BASE)) / 2.0).max(0.0);
+    iced::Padding::from([vertical, scale.apply(12.0)])
+}
+
+/// A dropdown: iced's `pick_list`, sized and drawn as the suite's one
+/// control. [`density::control_height`] tall and a fixed
+/// [`ControlWidth`] wide whatever its options say, the control's text at
+/// 14, the closed look of [`dropdown_style`] and the open list of
+/// [`dropdown_menu_style`], and iced's own arrow (drawn from the icon
+/// font iced bundles, so the same on every machine).
+///
+/// Takes a width *class* and never a number, so a page cannot invent a
+/// fourth width. Wording an option to fit is the page's job.
+pub fn dropdown<'a, T, L, V, Message>(
+    options: L,
+    selected: Option<V>,
+    on_select: impl Fn(T) -> Message + 'a,
+    width: ControlWidth,
+    scale: FontScale,
+) -> PickList<'a, T, L, V, Message>
+where
+    T: ToString + PartialEq + Clone + 'a,
+    L: std::borrow::Borrow<[T]> + 'a,
+    V: std::borrow::Borrow<T> + 'a,
+    Message: Clone + 'a,
+{
+    pick_list(options, selected, on_select)
+        .width(Length::Fixed(density::control_width(width, scale)))
+        .padding(control_padding(scale))
+        .text_size(scale.apply(density::VALUE_TEXT_BASE))
+        .text_line_height(LineHeight::Absolute(Pixels(scale.apply(CONTROL_LINE_BASE))))
+        .style(dropdown_style)
+        .menu_style(dropdown_menu_style)
+}
+
+/// A text field, one [`density::control_height`] tall and a fixed
+/// [`ControlWidth`] wide: S for a typed number or a port, M for the usual
+/// value, L for a sentence or a command. The caller attaches `on_input`.
+///
+/// Sized exactly as [`dropdown`] is, so a field and a dropdown in two
+/// rows end on one edge and are one height.
+pub fn text_field<'a, Message: Clone + 'a>(
+    placeholder: &str,
+    value: &str,
+    width: ControlWidth,
+    scale: FontScale,
+) -> TextInput<'a, Message> {
+    text_input(placeholder, value)
+        .width(Length::Fixed(density::control_width(width, scale)))
+        .padding(control_padding(scale))
+        .size(scale.apply(density::VALUE_TEXT_BASE))
+        .line_height(LineHeight::Absolute(Pixels(scale.apply(CONTROL_LINE_BASE))))
+        .style(super::field::inset_input_style)
+}
+
 // --- segmented -------------------------------------------------------------
 
 /// What the lit segment of a segmented control means.
@@ -278,11 +371,39 @@ pub fn segment_style(
 ///
 /// Filled with the sidebar's colour rather than the inset fields', so it
 /// reads as a groove cut into the surface rather than as a raised control.
+///
+/// Content-sized, and in Comfortable one control tall. [`segmented_choice`]
+/// is the one that also takes a width class.
 pub fn segmented<'a, Message: 'a>(
     segments: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    container(row(segments).spacing(3.0).align_y(iced::Alignment::Center))
-        .padding(3.0)
+    segmented_in(segments, Length::Shrink, FontScale(theme::active().font_scale))
+}
+
+fn segmented_in<'a, Message: 'a>(
+    segments: impl IntoIterator<Item = Element<'a, Message>>,
+    width: Length,
+    scale: FontScale,
+) -> Element<'a, Message> {
+    // Compact builds exactly what it always built: no width is set
+    // unless one was asked for, and no height ever.
+    let mut line = row(segments).spacing(3.0).align_y(iced::Alignment::Center);
+    // Given a width, the segments share it: the row takes the track's
+    // width and each segment is a fill portion of it.
+    let fixed = !matches!(width, Length::Shrink);
+    if fixed {
+        line = line.width(Length::Fill);
+    }
+    let mut track = container(line).padding(3.0);
+    if fixed {
+        track = track.width(width);
+    }
+    if density::active() == Density::Comfortable {
+        track = track
+            .height(Length::Fixed(density::control_height(scale)))
+            .align_y(iced::alignment::Vertical::Center);
+    }
+    track
         .style(|_t: &iced::Theme| container::Style {
             background: Some(Background::Color(surface::sidebar())),
             border: Border {
@@ -311,6 +432,26 @@ where
     T: Clone + PartialEq,
     Message: Clone + 'a,
 {
+    if density::active() == Density::Comfortable {
+        // Equal segments filling a width class: M for a two-way choice,
+        // L for three or more, so the choice ends on the same edge as
+        // the dropdowns above and below it.
+        let width = if options.len() >= 3 { ControlWidth::L } else { ControlWidth::M };
+        let segments = options.iter().map(|option| {
+            let active = selected == Some(option);
+            button(
+                container(text(label(option)).size(scale.apply(density::VALUE_TEXT_BASE)))
+                    .center(Length::Fill),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(0.0)
+            .on_press(on_select(option.clone()))
+            .style(segment_style(SegmentLook::Choice, active))
+            .into()
+        });
+        return segmented_in(segments, Length::Fixed(density::control_width(width, scale)), scale);
+    }
     segmented(options.iter().map(|option| {
         let active = selected == Some(option);
         button(text(label(option)).size(scale.apply(density::META_TEXT_BASE)))
@@ -373,6 +514,322 @@ mod tests {
         for look in [SegmentLook::Choice, SegmentLook::Quiet] {
             let hovered = segment_style(look, false)(&t, button::Status::Hovered);
             assert_ne!(hovered.background, accent, "hovering is not choosing ({look:?})");
+        }
+    }
+
+    use super::super::testing::measure;
+    use super::super::{danger_button, pending_bar, primary_button, search_field, secondary_button};
+
+    fn size_of(mut element: Element<'_, ()>) -> iced::Size {
+        measure(&mut element, 600.0)
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    /// Every control an app draws today, measured through the rig before
+    /// density reached it, at two scales. Buttons, the switch, the slider
+    /// and the segmented track are sized by iced's own defaults and this
+    /// crate's constants together, so what they draw is what is pinned,
+    /// not a constant: Files, procman and Media must not move.
+    #[test]
+    fn compact_controls_draw_the_sizes_they_drew_before_density() {
+        // (scale, button height, switch w x h, slider w x h, segmented h, search h, bar h)
+        let before = [
+            (1.0, 30.8, (40.0, 20.0), (214.0, 16.9), 26.9, 28.0, 46.8),
+            (1.5, 30.8, (60.0, 30.0), (317.0, 25.35), 35.35, 42.0, 46.8),
+        ];
+        for (s, button, switch, slider, segmented, search, bar) in before {
+            let scale = FontScale(s);
+            let text = size_of(iced::widget::text("Apply").into());
+            for (name, drawn) in [
+                ("primary", size_of(primary_button("Apply").on_press(()).into())),
+                ("secondary", size_of(secondary_button("Apply").on_press(()).into())),
+                ("danger", size_of(danger_button("Apply", ()))),
+            ] {
+                assert!(near(drawn.height, button), "{name} button is {} tall at {s}", drawn.height);
+                assert!(near(drawn.width, text.width + 20.0), "{name} button is {} wide at {s}", drawn.width);
+            }
+            let drawn = size_of(toggle(false, scale).on_toggle(|_| ()).into());
+            assert!(near(drawn.width, switch.0) && near(drawn.height, switch.1), "switch {drawn:?} at {s}");
+            let drawn = size_of(value_slider(0.0..=1.0, 0.5, 0.1, |_| (), None, "50%".into(), scale));
+            assert!(near(drawn.width, slider.0) && near(drawn.height, slider.1), "slider {drawn:?} at {s}");
+            // Content-sized: the words, 10px a side, and the groove.
+            let words: f32 = ["A", "B", "C"]
+                .iter()
+                .map(|w| size_of(iced::widget::text(*w).size(scale.apply(density::META_TEXT_BASE)).into()).width)
+                .sum();
+            let drawn = size_of(segmented_choice(&["A", "B", "C"], Some(&"A"), |w| w.to_string(), |_| (), scale));
+            assert!(near(drawn.height, segmented), "segmented track {} tall at {s}", drawn.height);
+            assert!(near(drawn.width, words + 3.0 * 2.0 * scale.apply(10.0) + 2.0 * 3.0 + 6.0), "segmented track {} wide at {s}", drawn.width);
+            let drawn = size_of(search_field("x", "", |_| (), None, None, scale).into());
+            assert!(near(drawn.height, search), "search field {} tall at {s}", drawn.height);
+            let drawn = size_of(pending_bar("1 change".into(), None, Some(()), (), scale));
+            assert!(near(drawn.height, bar), "pending bar {} tall at {s}", drawn.height);
+        }
+    }
+
+    // --- Comfortable: one height, three widths, one right edge --------------
+
+    use super::super::testing::{ink, ink_box, rightmost_ink_x, SCALE};
+    use super::super::{setting_row, tri_state};
+    use crate::density::testing::with;
+
+    fn comfortable<R>(f: impl FnOnce() -> R) -> R {
+        with(Density::Comfortable, f)
+    }
+
+    fn options() -> Vec<String> {
+        ["5 minutes", "Show the power menu"].map(String::from).to_vec()
+    }
+
+    fn a_dropdown(choice: &str, width: ControlWidth) -> Element<'static, ()> {
+        dropdown(options(), Some(choice.to_string()), |_| (), width, FontScale::default()).into()
+    }
+
+    fn a_field(width: ControlWidth) -> Element<'static, ()> {
+        text_field("name", "value", width, FontScale::default()).on_input(|_| ()).into()
+    }
+
+    fn a_choice(labels: &[&'static str]) -> Element<'static, ()> {
+        segmented_choice(labels, Some(&labels[0]), |l| l.to_string(), |_| (), FontScale::default())
+    }
+
+    /// The owner's ask by name: "consistent sizing for all input boxes
+    /// and drop downs". Laid out exactly, and drawn, because a height that
+    /// is right in layout and clipped on screen is still wrong.
+    #[test]
+    fn every_dropdown_field_button_and_segmented_track_is_one_control_height_tall() {
+        comfortable(|| {
+            // Buttons read the theme's font scale (they are given none),
+            // and a test cannot install a theme; at the identity scale
+            // theirs is the one in force, so they are checked there only.
+            for (s, with_buttons) in [(1.0f32, true), (1.25, false), (1.6, false)] {
+                let scale = FontScale(s);
+                let tall = 36.0 * s;
+                let mut makers: Vec<(&str, Element<'static, ()>)> = vec![
+                    ("dropdown", dropdown(options(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale).into()),
+                    ("text field", text_field("name", "value", ControlWidth::M, scale).on_input(|_| ()).into()),
+                    ("number field", text_field("1", "22", ControlWidth::S, scale).on_input(|_| ()).into()),
+                    ("two-way choice", segmented_choice(&["On", "Off"], Some(&"On"), |l| l.to_string(), |_| (), scale)),
+                    ("three-way choice", segmented_choice(&["Off", "Always", "Fullscreen"], Some(&"Off"), |l| l.to_string(), |_| (), scale)),
+                    ("search field", search_field("Search", "", |_| (), None, None, scale).into()),
+                ];
+                if with_buttons {
+                    makers.push(("primary button", primary_button("Apply").on_press(()).into()));
+                    makers.push(("secondary button", secondary_button("Discard").on_press(()).into()));
+                }
+                for (name, element) in makers {
+                    // Drawn twice: laid out, and painted.
+                    let exact = size_of(element).height;
+                    assert!((exact - tall).abs() < 0.01, "{name} lays out {exact} tall at {s}");
+                }
+                let drawn_names = ["dropdown", "text field", "two-way choice", "search field"];
+                for name in drawn_names {
+                    let element: Element<'static, ()> = match name {
+                        "dropdown" => dropdown(options(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale).into(),
+                        "text field" => text_field("name", "value", ControlWidth::M, scale).on_input(|_| ()).into(),
+                        "two-way choice" => segmented_choice(&["On", "Off"], Some(&"On"), |l| l.to_string(), |_| (), scale),
+                        _ => search_field("Search", "", |_| (), None, None, scale).into(),
+                    };
+                    let drawn = ink_box(&ink(element, 420, 90)).unwrap_or_else(|| panic!("the rig drew no {name}"));
+                    // One physical pixel at the rig's 1.6 scale.
+                    assert!((drawn.height - tall).abs() <= 1.0 / SCALE + 0.01, "{name} draws {} tall at {s}", drawn.height);
+                }
+            }
+            // Buttons painted, at the identity scale.
+            for (name, button) in [
+                ("primary button", primary_button("Apply").on_press(()).into()),
+                ("secondary button", secondary_button("Discard").on_press(()).into()),
+            ] as [(&str, Element<'static, ()>); 2]
+            {
+                let drawn = ink_box(&ink(button, 420, 90)).unwrap_or_else(|| panic!("the rig drew no {name}"));
+                assert!((drawn.height - 36.0).abs() <= 1.0 / SCALE + 0.01, "{name} draws {} tall", drawn.height);
+            }
+        });
+    }
+
+    #[test]
+    fn a_dropdown_is_width_m_whatever_its_options_say() {
+        comfortable(|| {
+            for choice in ["5 minutes", "Show the power menu"] {
+                let width = size_of(a_dropdown(choice, ControlWidth::M)).width;
+                assert_eq!(width, 240.0, "laid out for {choice:?}");
+                let drawn = ink_box(&ink(a_dropdown(choice, ControlWidth::M), 420, 70)).expect("the rig drew nothing");
+                assert!((drawn.width - 240.0).abs() <= 1.0, "drawn {} wide for {choice:?}", drawn.width);
+            }
+            assert_eq!(size_of(a_dropdown("5 minutes", ControlWidth::S)).width, 120.0);
+            assert_eq!(size_of(a_dropdown("5 minutes", ControlWidth::L)).width, 360.0);
+            assert_eq!(size_of(a_field(ControlWidth::S)).width, 120.0);
+        });
+    }
+
+    /// One edge: a row is drawn per control, 400 wide, and where its
+    /// ink ends is the control's right edge — the row's own end less the
+    /// 4px of padding, whatever the control is.
+    #[test]
+    fn every_control_in_a_column_of_rows_ends_on_one_right_edge() {
+        comfortable(|| {
+            let scale = FontScale::default();
+            let controls: Vec<(&str, Element<'static, ()>)> = vec![
+                ("dropdown", a_dropdown("5 minutes", ControlWidth::M)),
+                ("field", a_field(ControlWidth::M)),
+                ("switch", toggle(true, scale).on_toggle(|_| ()).into()),
+                ("segmented", a_choice(&["Off", "Always", "Fullscreen"])),
+                ("button", secondary_button("Undo").on_press(()).into()),
+                ("slider", value_slider(0.0..=1.0, 0.5, 0.1, |_| (), None, "50%".into(), scale)),
+            ];
+            let edges: Vec<(&str, f32)> = controls
+                .into_iter()
+                .map(|(name, control)| {
+                    let row = setting_row(1, "Label", None, control, scale);
+                    let edge = rightmost_ink_x(&ink(row, 400, 70)).unwrap_or_else(|| panic!("the rig drew no {name}"));
+                    (name, edge)
+                })
+                .collect();
+            for (name, edge) in &edges {
+                assert!((edge - 396.0).abs() <= 1.0 / SCALE + 0.01, "the {name} ends at {edge}, not at 396: {edges:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_three_way_choice_fills_width_l_in_equal_segments() {
+        comfortable(|| {
+            assert_eq!(size_of(a_choice(&["Off", "Always", "Fullscreen"])).width, 360.0);
+            assert_eq!(size_of(a_choice(&["Off", "Always", "Fullscreen", "Never"])).width, 360.0);
+            assert_eq!(size_of(a_choice(&["On", "Off"])).width, 240.0, "two options are width M");
+            // The lit segment is the accent: how wide it is, for each
+            // choice, is how wide that segment is. Words of very
+            // different lengths must still get the same share.
+            let labels: [&'static str; 3] = ["Off", "Always", "Fullscreen"];
+            let mut runs = Vec::new();
+            for chosen in 0..3 {
+                let element = segmented_choice(&labels, Some(&labels[chosen]), |l| l.to_string(), |_| (), FontScale::default());
+                let pixels = ink(element, 420, 50);
+                let w = pixels.width() as usize;
+                // Above the words, below the track's own edge: a row of only fill.
+                let y = (7.0 * SCALE) as usize;
+                let at = |x: usize| pixels.data()[(y * w + x) * 4..(y * w + x) * 4 + 3].to_vec();
+                // Four logical pixels into where this segment should start.
+                let start = ((3.0 + chosen as f32 * (116.0 + 3.0) + 4.0) * SCALE) as usize;
+                let lit = at(start);
+                assert_ne!(lit, vec![0, 0, 0]);
+                let (mut lo, mut hi) = (start, start);
+                while lo > 0 && at(lo - 1) == lit {
+                    lo -= 1;
+                }
+                while hi + 1 < w && at(hi + 1) == lit {
+                    hi += 1;
+                }
+                runs.push((hi + 1 - lo) as f32 / SCALE);
+            }
+            // (360 - 6 padding - 6 spacing) / 3 = 116, less the corners.
+            for run in &runs {
+                assert!((run - runs[0]).abs() <= 2.0, "segments are not equal: {runs:?}");
+                assert!(*run > 100.0 && *run < 118.0, "a segment is {run} wide: {runs:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_button_is_never_narrower_than_96() {
+        comfortable(|| {
+            let short = size_of(secondary_button("Undo").on_press(()).into());
+            assert_eq!(short.width, 96.0);
+            let drawn = ink_box(&ink(secondary_button("Undo").on_press(()).into(), 200, 60)).expect("the rig drew nothing");
+            assert!((drawn.width - 96.0).abs() <= 1.0, "drawn {} wide", drawn.width);
+            // A long word is not cut to the minimum: the button hugs it.
+            let long = size_of(primary_button("Turn off for everyone on this computer").on_press(()).into());
+            assert!(long.width > 96.0 + 40.0, "{}", long.width);
+        });
+    }
+
+    /// The design drew 44 x 24; iced's track is twice its height, so 24
+    /// tall is 48 wide (the doc on `TOGGLE_COMFORTABLE` says why we do not
+    /// write our own).
+    #[test]
+    fn a_switch_is_24_tall() {
+        comfortable(|| {
+            let scale = FontScale::default();
+            let switch = size_of(toggle(true, scale).on_toggle(|_| ()).into());
+            assert_eq!((switch.width, switch.height), (48.0, 24.0));
+            let drawn = ink_box(&ink(toggle(false, scale).on_toggle(|_| ()).into(), 100, 40)).expect("the rig drew nothing");
+            assert!((drawn.height - 24.0).abs() <= 1.0, "drawn {} tall", drawn.height);
+            assert!((drawn.width - 48.0).abs() <= 1.0, "drawn {} wide", drawn.width);
+        });
+    }
+
+    /// In Comfortable the value is in the row's value position — before
+    /// the track — so the track, not the number, ends on the right edge.
+    /// The rail's far end is the dim border grey and the number is bright
+    /// text, so the colour at the last column says which one is there.
+    #[test]
+    fn a_sliders_readout_sits_before_its_track_not_after_it() {
+        let scale = FontScale::default();
+        let right_end = |density: Density| {
+            with(density, || {
+                let slider = value_slider(0.0..=1.0, 0.0, 0.1, |_| (), None, "50%".into(), scale);
+                let at_right: Element<'_, ()> = container(slider).width(Length::Fill).align_x(iced::alignment::Horizontal::Right).into();
+                let pixels = ink(at_right, 400, 40);
+                let edge = rightmost_ink_x(&pixels).expect("the rig drew nothing");
+                // Brightest ink in the last two physical columns.
+                let w = pixels.width() as usize;
+                let last = ((edge * SCALE) as usize).saturating_sub(2).min(w - 1);
+                let brightest = (0..pixels.height() as usize).map(|y| pixels.data()[(y * w + last) * 4]).max().unwrap();
+                (edge, brightest)
+            })
+        };
+        let (edge, brightest) = right_end(Density::Comfortable);
+        assert!(edge > 395.0);
+        assert!(brightest < 120, "the right end is bright text ({brightest}): the readout is after the track");
+        let (_, brightest) = right_end(Density::Compact);
+        assert!(brightest > 150, "Compact keeps the readout after the track ({brightest})");
+        // And an empty readout draws nothing, so the track is the whole.
+        let bare = comfortable(|| size_of(value_slider(0.0..=1.0, 0.5, 0.1, |_| (), None, String::new(), scale)).width);
+        assert_eq!(bare, 240.0);
+    }
+
+    #[test]
+    fn in_compact_the_new_controls_take_the_compact_field_height() {
+        let compact = size_of(a_dropdown("5 minutes", ControlWidth::M));
+        assert!((compact.height - 28.0).abs() < 0.01, "a Compact dropdown is {} tall", compact.height);
+        assert!((size_of(a_field(ControlWidth::M)).height - 28.0).abs() < 0.01);
+        assert_eq!(compact.width, 240.0, "widths are the same in both densities");
+        let scale = FontScale(1.5);
+        let scaled = size_of(dropdown(options(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale).into());
+        assert!((scaled.height - 42.0).abs() < 0.01);
+    }
+
+    /// `tri_state` is built from the shared buttons: in Comfortable they
+    /// are one height too, so the three sit level.
+    #[test]
+    fn a_tri_state_is_three_buttons_of_one_height() {
+        comfortable(|| {
+            let drawn = size_of(tri_state(Some(true), |_| ()));
+            assert_eq!(drawn.height, 36.0);
+        });
+    }
+
+
+    /// A Compact track around segments that ask to fill takes all the
+    /// room it is given — what it did before density, since a Compact
+    /// track sets no width of its own. Pinned at two scales, from the
+    /// code as it stood.
+    #[test]
+    fn a_compact_segmented_track_around_fill_segments_takes_the_width_it_is_given() {
+        for (s, height) in [(1.0f32, 26.9), (1.5, 35.35)] {
+            let scale = FontScale(s);
+            let seg = |l: &'static str| -> Element<'static, ()> {
+                button(text(l).size(scale.apply(density::META_TEXT_BASE)))
+                    .width(Length::Fill)
+                    .padding([2.0, scale.apply(10.0)])
+                    .into()
+            };
+            let drawn = size_of(segmented([seg("A"), seg("B"), seg("C")]));
+            assert!(near(drawn.width, 600.0), "{} wide at {s}", drawn.width);
+            assert!(near(drawn.height, height), "{} tall at {s}", drawn.height);
         }
     }
 }

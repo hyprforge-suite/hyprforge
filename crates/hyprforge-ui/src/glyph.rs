@@ -791,6 +791,64 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for StarGlyph {
     }
 }
 
+/// The small marks the Comfortable look uses beside text, which no page
+/// or state already draws. Outline, one weight, like [`page`].
+///
+/// `#[non_exhaustive]`: the shell's passes add the rest (a house, a
+/// person, a moon, a magnifier), and a component matching this
+/// exhaustively would break on each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Mark {
+    /// A tick: "Saved".
+    Check,
+}
+
+/// A drawn [`Mark`], `side` square, stroked in `color`.
+pub fn mark<'a, Message: 'a>(kind: Mark, side: f32, color: iced::Color) -> Element<'a, Message> {
+    canvas(MarkGlyph { kind, color }).width(Length::Fixed(side)).height(Length::Fixed(side)).into()
+}
+
+struct MarkGlyph {
+    kind: Mark,
+    color: iced::Color,
+}
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for MarkGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        // The design draws on a 24 grid; every point below is that grid
+        // scaled to the side, so the mark holds at any size.
+        let unit = bounds.width.min(bounds.height) / 24.0;
+        let at = |x: f32, y: f32| Point::new(x * unit, y * unit);
+        let path = canvas::Path::new(|b| match self.kind {
+            Mark::Check => {
+                b.move_to(at(5.0, 12.5));
+                b.line_to(at(9.5, 17.0));
+                b.line_to(at(19.0, 7.5));
+            }
+        });
+        frame.stroke(
+            &path,
+            canvas::Stroke::default()
+                .with_color(self.color)
+                .with_width((unit * 2.0).max(1.0))
+                .with_line_cap(canvas::LineCap::Round)
+                .with_line_join(canvas::LineJoin::Round),
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
 // Only `signal_bars` is tested below, because it is a decision rather
 // than a shape. For the rest there are no tests, deliberately.
 //

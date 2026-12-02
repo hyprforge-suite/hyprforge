@@ -87,3 +87,10 @@ pub fn measure(element: &mut Element<'_, ()>, width: f32) -> Size {
     let limits = Limits::new(Size::ZERO, Size::new(width, 10_000.0));
     element.as_widget_mut().layout(&mut tree, &renderer, &limits).size()
 }
+
+/// The right edge, in logical pixels, of the rightmost ink in `pixmap` —
+/// `None` when nothing was drawn. A column of controls "ends on one line"
+/// when this agrees across drawings of each in the same row.
+pub fn rightmost_ink_x(pixmap: &tiny_skia::Pixmap) -> Option<f32> {
+    ink_box(pixmap).map(|b| b.x + b.width)
+}

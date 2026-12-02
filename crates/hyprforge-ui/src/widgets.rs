@@ -6,6 +6,8 @@
 //! wherever it happens to live. `DESIGN-SYSTEM.md` beside this crate's
 //! manifest catalogues all of them, and `tools/hf` fails if it misses one.
 
+#[cfg(test)]
+mod catalogue;
 mod anchor;
 mod badges;
 mod change;
@@ -34,13 +36,14 @@ pub use change::{change_row, Change};
 pub use drag::{drag_card, drop_target_style, DragCard, DropLook};
 pub use clamped_text::{clamp, clamped_text, ClampedText, ELLIPSIS};
 pub use controls::{
-    dropdown_menu_style, dropdown_style, segment_style, segmented, segmented_choice,
-    slider_style, step_index, stepped_slider, toggle, toggle_style, value_slider, SegmentLook,
+    dropdown, dropdown_menu_style, dropdown_style, segment_style, segmented, segmented_choice,
+    slider_style, step_index, stepped_slider, text_field, toggle, toggle_style, value_slider,
+    SegmentLook,
 };
 pub use field::{inset_field_style, inset_input_style, search_field, token_field};
 pub use layout::{
     hero_card, hint_text, page_header, pending_bar, pending_label, setting_list, setting_row,
-    setting_row_style, status_dot, SettingRow, SETTING_ROW_GAP,
+    setting_row_style, status_dot, undo_bar, SettingRow, SETTING_ROW_GAP,
 };
 pub use marquee::{band_rect, edge_scroll, marquee, Marquee};
 pub use menu::{context_menu, menu_item_style, menu_overlay, menu_padding, menu_separator_height, menu_size, place_menu, pointer, MenuRow, MENU_SEPARATOR, MENU_WIDTH};
@@ -284,10 +287,36 @@ fn danger_style(theme: &Theme, status: button::Status) -> button::Style {
 
 /// The default action button — filled with the accent color. Use for the
 /// one primary action in a row or dialog (Apply, Save, Confirm).
+///
+/// In Comfortable every button is one control tall, 14 text, padded 16 a
+/// side and at least [`BUTTON_MIN_WIDTH`] wide.
 pub fn primary_button<'a, Message: Clone + 'a>(
     label: impl IntoFragment<'a>,
 ) -> button::Button<'a, Message> {
-    button(text(label)).style(primary_style)
+    sized_button(label).style(primary_style)
+}
+
+/// A button's least width in Comfortable, at 100%: the verbs here are
+/// short, and a minimum keeps Discard, Apply, Undo and Turn off one size.
+pub const BUTTON_MIN_WIDTH: f32 = 96.0;
+
+/// The button every constructor below starts from. Compact is iced's own
+/// default (padding 5 10, its default text size), exactly what Files and
+/// the process manager have always drawn.
+fn sized_button<'a, Message: Clone + 'a>(label: impl IntoFragment<'a>) -> button::Button<'a, Message> {
+    if crate::density::active() == crate::density::Density::Compact {
+        return button(text(label));
+    }
+    let scale = FontScale(theme::active().font_scale);
+    // The minimum width is a strut beside the words inside the button,
+    // not a width on the button: a button with a width of its own would
+    // stop hugging a longer word.
+    let strut = iced::widget::Space::new().width(Length::Fixed(scale.apply(BUTTON_MIN_WIDTH - 32.0)));
+    let words = column![text(label).size(scale.apply(crate::density::VALUE_TEXT_BASE)), strut]
+        .align_x(iced::Alignment::Center);
+    button(container(words).center_y(Length::Fill))
+        .height(Length::Fixed(crate::density::control_height(scale)))
+        .padding([0.0, scale.apply(16.0)])
 }
 
 /// A quiet, outlined button for secondary actions (Rename, Cancel, Edit) —
@@ -295,7 +324,7 @@ pub fn primary_button<'a, Message: Clone + 'a>(
 pub fn secondary_button<'a, Message: Clone + 'a>(
     label: impl IntoFragment<'a>,
 ) -> button::Button<'a, Message> {
-    button(text(label)).style(secondary_style)
+    sized_button(label).style(secondary_style)
 }
 
 /// A button styled for destructive/irreversible actions. Reserve for
@@ -305,7 +334,7 @@ pub fn danger_button<'a, Message: Clone + 'a>(
     label: &'a str,
     on_press: Message,
 ) -> Element<'a, Message> {
-    button(text(label))
+    sized_button(label)
         .on_press(on_press)
         .style(danger_style)
         .into()
