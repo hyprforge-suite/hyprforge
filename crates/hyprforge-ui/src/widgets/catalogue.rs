@@ -15,7 +15,7 @@ use iced::{window, Color, Element, Length, Rectangle, Size};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 const COLUMN_WIDTH: f32 = 680.0;
-const COLUMN_HEIGHT: f32 = 1080.0;
+const COLUMN_HEIGHT: f32 = 1760.0;
 
 /// One density's column: every control, each in its row.
 fn column_of(density: Density) -> Element<'static, ()> {
@@ -41,10 +41,29 @@ fn column_of(density: Density) -> Element<'static, ()> {
         ),
         setting_row(1, "Search", None, container(search_field("Search", "", |_| (), None, None, scale)).width(Length::Fixed(density::control_width(ControlWidth::M, scale))), scale),
     ];
+    let mark = |kind: crate::glyph::Page| -> Element<'static, ()> { crate::glyph::page(kind, 22.0, theme::text()) };
+    let links = vec![
+        LinkRow::new("Battery and power", (), scale).value("62%, Balanced").mark(mark(crate::glyph::Page::Power)).into(),
+        LinkRow::new("Sleep and hibernate", (), scale).value("Sleeps after 15 minutes").mark(mark(crate::glyph::Page::Idle)).waiting(true).into(),
+        LinkRow::new("Finish setting up", (), scale).value("2 steps left").value_tone(Tint::Warning).mark(mark(crate::glyph::Page::Setup)).into(),
+    ];
+    let waiting: Element<'static, ()> = SettingRow::new("A row with changes not applied", scale)
+        .control(toggle(true, scale).on_toggle(|_| ()))
+        .waiting(true)
+        .into();
     column![
         scaled_text(format!("{density:?}"), 20.0, scale).color(theme::text()),
-        section_label("Section label", scale),
+        page_heading(
+            vec![Crumb { label: "Settings".into(), on_press: Some(()) }, Crumb { label: "Power".into(), on_press: Some(()) }],
+            "Sleep and hibernate",
+            scale,
+        ),
+        section_heading("Section label", scale),
         setting_list(rows),
+        section_heading("Links and states", scale),
+        setting_list(links),
+        state_line(Some(crate::glyph::battery(0.62, 14.0, theme::text(), theme::text())), "62%, about 3 hours left", None, scale),
+        setting_list([waiting]),
         Space::new().height(Length::Fill),
         pending_bar("1 change not applied".into(), None, Some(()), (), scale),
         undo_bar("Saved".into(), Some(()), None, scale),

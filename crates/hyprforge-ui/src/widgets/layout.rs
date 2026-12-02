@@ -4,7 +4,7 @@
 use super::{config_line, primary_button, scaled_text, secondary_button, Tint};
 use crate::density::{self, Density};
 use crate::theme::{self, spacing, surface, FontScale};
-use iced::widget::{column, container, row, text::IntoFragment, Column, Container, Space};
+use iced::widget::{button, column, container, row, text::IntoFragment, Column, Container, Space};
 use iced::{Background, Border, Element, Length};
 
 // --- the page header -------------------------------------------------------
@@ -24,6 +24,16 @@ pub fn page_header<'a, Message: 'a>(
     subtitle: Option<String>,
     scale: FontScale,
 ) -> Element<'a, Message> {
+    let title = page_title(title, scale);
+    let mut header = row![title].spacing(spacing::SM + spacing::XS).align_y(iced::Alignment::Center);
+    if let Some(subtitle) = subtitle {
+        header = header.push(config_line(subtitle, scale));
+    }
+    header.into()
+}
+
+/// A page's title as `page_header` and [`page_heading`] both draw it.
+fn page_title<'a>(title: impl IntoFragment<'a>, scale: FontScale) -> iced::widget::Text<'a> {
     let mut title = scaled_text(title, density::page_title_size(), scale)
         .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
         .color(theme::text());
@@ -32,11 +42,29 @@ pub fn page_header<'a, Message: 'a>(
             scale.apply(PAGE_TITLE_LINE_COMFORTABLE).into(),
         ));
     }
-    let mut header = row![title].spacing(spacing::SM + spacing::XS).align_y(iced::Alignment::Center);
-    if let Some(subtitle) = subtitle {
-        header = header.push(config_line(subtitle, scale));
-    }
-    header.into()
+    title
+}
+
+/// A page's heading: the crumb line, then the title.
+///
+/// The crumb line is 18 tall and always there, empty on a page with no
+/// crumbs, so a title sits at the same place on every screen. Four below it
+/// is the title, 28 on a 34 line.
+///
+/// Both start at the page's column edge — which is where a Comfortable
+/// list's hairlines start, one [`density::row_gutter`] in from the list's
+/// own left edge. A row's label is 4 further in than that, and so is a
+/// [`section_heading`](super::section_heading).
+pub fn page_heading<'a, Message: Clone + 'a>(
+    crumbs: Vec<super::Crumb<Message>>,
+    title: impl IntoFragment<'a>,
+    scale: FontScale,
+) -> Element<'a, Message> {
+    container(
+        column![super::crumbs::crumb_line(crumbs, scale), Space::new().height(Length::Fixed(scale.apply(4.0))), page_title(title, scale)],
+    )
+    .padding(iced::Padding { left: density::row_gutter(scale), ..iced::Padding::ZERO })
+    .into()
 }
 
 // --- setting rows ----------------------------------------------------------
@@ -55,8 +83,10 @@ pub const SETTING_ROW_GAP: f32 = 2.0;
 /// The list's own left edge is one [`density::row_gutter`] left of the
 /// page's content column: the "changes waiting" dot hangs in that gutter.
 /// The hairline starts after it, at the column's edge, and a row's label
-/// sits 4px further in. So a heading, or anything else in the column,
-/// aligns with the hairline, one gutter in from the list's edge.
+/// sits 4px further in. So a page's title and its crumbs align with the
+/// hairline, one gutter in from the list's edge ([`page_heading`] does
+/// this), and a section label aligns with the row labels, 4 further in
+/// ([`section_heading`](super::section_heading) does that).
 pub fn setting_list<'a, Message: 'a>(
     rows: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Column<'a, Message> {
@@ -182,6 +212,8 @@ pub struct SettingRow<'a, Message> {
     label: iced::widget::Text<'a>,
     hint: Option<Element<'a, Message>>,
     control: Option<Element<'a, Message>>,
+    mark: Option<Element<'a, Message>>,
+    waiting: bool,
     index: usize,
     scale: FontScale,
 }
@@ -193,6 +225,8 @@ impl<'a, Message: 'a> SettingRow<'a, Message> {
             label: scaled_text(label, label_size_for(density::active()), scale).color(theme::text()),
             hint: None,
             control: None,
+            mark: None,
+            waiting: false,
             index: 1,
             scale,
         }
@@ -210,6 +244,23 @@ impl<'a, Message: 'a> SettingRow<'a, Message> {
         self
     }
 
+    /// A mark before the label, 22 square, 16 from it. Comfortable draws it;
+    /// a Compact row has no room set aside for one and puts it 8 before.
+    pub fn mark(mut self, mark: impl Into<Element<'a, Message>>) -> Self {
+        self.mark = Some(mark.into());
+        self
+    }
+
+    /// This row's setting has a change that is not applied yet: a warning
+    /// dot hangs in the gutter at the row's left, its right edge 12 before
+    /// the label, and the label does not move for it — the gutter is there
+    /// whether or not the dot is. Comfortable only; a Compact row has no
+    /// gutter, so there is nowhere for it to hang.
+    pub fn waiting(mut self, waiting: bool) -> Self {
+        self.waiting = waiting;
+        self
+    }
+
     /// Where the row sits in a Compact stack: even rows are striped.
     /// Comfortable ignores it. A row built with [`SettingRow::new`] alone
     /// is clear, as [`row_field`](super::row_field) always was.
@@ -221,7 +272,7 @@ impl<'a, Message: 'a> SettingRow<'a, Message> {
 
 impl<'a, Message: 'a> From<SettingRow<'a, Message>> for Element<'a, Message> {
     fn from(setting: SettingRow<'a, Message>) -> Self {
-        let SettingRow { label, hint, control, index, scale } = setting;
+        let SettingRow { label, hint, control, mark, waiting, index, scale } = setting;
         let density = density::active();
         let mut left = column![label].spacing(2.0);
         if let Some(hint) = hint {
@@ -251,21 +302,170 @@ impl<'a, Message: 'a> From<SettingRow<'a, Message>> for Element<'a, Message> {
         let mut label = row![].align_y(iced::Alignment::Center);
         let gutter = density::row_gutter(scale);
         if gutter > 0.0 {
-            label = label.push(Space::new().width(Length::Fixed(gutter)));
+            // A slot as wide as the gutter whether or not the dot is in
+            // it, so a row with changes waiting has its label where it
+            // was.
+            let slot: Element<'a, Message> = if waiting {
+                status_dot(Tint::Warning, scale)
+            } else {
+                Space::new().into()
+            };
+            label = label.push(container(slot).width(Length::Fixed(gutter)));
+            // The row's 4px padding goes here and not outside the gutter:
+            // the dot hangs at the list's own left edge, which is the
+            // gutter's, so its right edge is 12 before the label.
+            label = label.push(Space::new().width(Length::Fixed(scale.apply(row_padding_for(density)))));
         }
-        let label = label.push(strut).push(left.width(Length::Fill));
+        let mut label = label.push(strut);
+        if let Some(mark) = mark {
+            let gap = if density == Density::Comfortable { 16.0 } else { spacing::SM };
+            label = label.push(mark).push(Space::new().width(Length::Fixed(scale.apply(gap))));
+        }
+        let label = label.push(left.width(Length::Fill));
         let mut line = row![].spacing(spacing::MD).align_y(iced::Alignment::Center);
         line = line.push(label.width(Length::Fill));
         if let Some(control) = control {
             line = line.push(control);
         }
         let row = container(line)
-            .padding([vertical, scale.apply(row_padding_for(density))])
+            .padding(iced::Padding {
+                top: vertical,
+                bottom: vertical,
+                right: scale.apply(row_padding_for(density)),
+                left: if gutter > 0.0 { 0.0 } else { scale.apply(row_padding_for(density)) },
+            })
             .width(Length::Fill);
         match density {
             Density::Compact => row.style(move |_t: &iced::Theme| setting_row_style(index)).into(),
             Density::Comfortable => row.into(),
         }
+    }
+}
+
+// --- link rows --------------------------------------------------------------
+
+/// A row that opens something: its label, an optional dim state phrase,
+/// and a chevron — pressable along its whole width.
+///
+/// The same row as [`SettingRow`] — the 64 floor, the gutter, the hairline
+/// [`setting_list`] puts between neighbours — with a control that is a
+/// state and a chevron instead of something to set. Home and a group's page
+/// are lists of these: where each thing stands, one click to its page.
+pub struct LinkRow<'a, Message> {
+    label: iced::widget::text::Fragment<'a>,
+    on_press: Message,
+    value: Option<iced::widget::text::Fragment<'a>>,
+    tone: Tint,
+    hint: Option<Element<'a, Message>>,
+    mark: Option<Element<'a, Message>>,
+    waiting: bool,
+    scale: FontScale,
+}
+
+impl<'a, Message: Clone + 'a> LinkRow<'a, Message> {
+    /// A link row saying `label` that sends `on_press` when pressed
+    /// anywhere along it.
+    pub fn new(label: impl IntoFragment<'a>, on_press: Message, scale: FontScale) -> Self {
+        Self { label: label.into_fragment(), on_press, value: None, tone: Tint::Dim, hint: None, mark: None, waiting: false, scale }
+    }
+
+    /// Where the thing stands, in the value position: "Home-5G".
+    pub fn value(mut self, value: impl IntoFragment<'a>) -> Self {
+        self.value = Some(value.into_fragment());
+        self
+    }
+
+    /// The value's colour: [`Tint::Dim`] (the default) or [`Tint::Warning`]
+    /// for a state that needs a look. Any other role is a mistake and is
+    /// drawn dim, because a link row's state is not an accent or a success.
+    pub fn value_tone(mut self, tint: Tint) -> Self {
+        self.tone = tint;
+        self
+    }
+
+    /// A line under the label.
+    pub fn hint(mut self, hint: impl Into<Element<'a, Message>>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// A 22 mark before the label.
+    pub fn mark(mut self, mark: impl Into<Element<'a, Message>>) -> Self {
+        self.mark = Some(mark.into());
+        self
+    }
+
+    /// Changes not applied on the page this opens: the gutter dot.
+    pub fn waiting(mut self, waiting: bool) -> Self {
+        self.waiting = waiting;
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<LinkRow<'a, Message>> for Element<'a, Message> {
+    fn from(link: LinkRow<'a, Message>) -> Self {
+        let LinkRow { label, on_press, value, tone, hint, mark, waiting, scale } = link;
+        let color = match tone {
+            Tint::Warning => theme::warning(),
+            _ => theme::text_dim(),
+        };
+        let mut control = row![].spacing(scale.apply(12.0)).align_y(iced::Alignment::Center);
+        if let Some(value) = value {
+            control = control.push(scaled_text(value, density::VALUE_TEXT_BASE, scale).color(color));
+        }
+        control = control.push(crate::glyph::chevron(crate::glyph::Chevron::Right, scale.apply(12.0), theme::text_dim()));
+        let mut line = SettingRow::new(label, scale).control(control).waiting(waiting);
+        if let Some(hint) = hint {
+            line = line.hint(hint);
+        }
+        if let Some(mark) = mark {
+            line = line.mark(mark);
+        }
+        let line: Element<'a, Message> = line.into();
+        button(line)
+            .width(Length::Fill)
+            .padding(0)
+            .on_press(on_press)
+            .style(|_t: &iced::Theme, status| button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then(|| Background::Color(theme::row_tint())),
+                text_color: theme::text(),
+                ..button::Style::default()
+            })
+            .into()
+    }
+}
+
+/// A line saying how things stand — "62%, about 3 hours left" — with an
+/// optional mark before it, 16 from the words: 15, in the text colour, on
+/// nothing. No fill and no border, because it is a sentence and not a
+/// control; `on_press` makes it a link without making it look like one.
+pub fn state_line<'a, Message: Clone + 'a>(
+    mark: Option<Element<'a, Message>>,
+    text: impl IntoFragment<'a>,
+    on_press: Option<Message>,
+    scale: FontScale,
+) -> Element<'a, Message> {
+    let mut line = row![].spacing(scale.apply(16.0)).align_y(iced::Alignment::Center);
+    if let Some(mark) = mark {
+        line = line.push(mark);
+    }
+    let line = line.push(scaled_text(text, density::ROW_TEXT_BASE, scale).color(theme::text()));
+    // Level with the row labels, which is where the pictures put it: in
+    // from the list's own left edge by the gutter and a row's 4px, as
+    // `section_heading` is. Compact has neither.
+    let indent = match density::active() {
+        Density::Compact => 0.0,
+        Density::Comfortable => density::row_gutter(scale) + scale.apply(4.0),
+    };
+    let line = container(line).padding(iced::Padding { left: indent, ..iced::Padding::ZERO });
+    match on_press {
+        Some(press) => button(line)
+            .padding(0)
+            .on_press(press)
+            .style(|_t: &iced::Theme, _status| button::Style { text_color: theme::text(), ..button::Style::default() })
+            .into(),
+        None => line.into(),
     }
 }
 
@@ -520,7 +720,7 @@ mod tests {
         assert_eq!(pending_label(0), "0 pending changes");
     }
 
-    use super::super::testing::{ink, ink_box, measure, SCALE};
+    use super::super::testing::{ink, ink_box, measure, rightmost_ink_x, SCALE};
 
     fn empty_row(index: usize) -> Element<'static, ()> {
         setting_row(index, "Label", None, Space::new().width(Length::Fixed(10.0)), FontScale::default())
@@ -751,6 +951,171 @@ mod tests {
             let refused = last(undo(None, Some("Undo would leave the new picture on DP-2")));
             assert!((with_button - 876.0).abs() <= 1.5, "the Undo button ends at {with_button}");
             assert!(refused < 700.0, "a refused undo drew something at {refused}: a button?");
+        });
+    }
+
+    // --- links, the dot, the state line ------------------------------------
+
+    fn dropdown_row() -> Element<'static, ()> {
+        let scale = FontScale::default();
+        let control = super::super::dropdown(vec!["a".to_string()], Some("a".to_string()), |_| (), density::ControlWidth::M, scale);
+        setting_row(1, "Label", None, control, scale)
+    }
+
+    fn link_row(value: &'static str) -> Element<'static, ()> {
+        LinkRow::new("Label", (), FontScale::default()).value(value).into()
+    }
+
+    /// A link row's chevron ends where a dropdown beside it ends — the
+    /// controls' one right edge — because the chevron is drawn in a box as
+    /// tight as its ink.
+    #[test]
+    fn a_link_rows_chevron_ends_on_the_controls_right_edge() {
+        density::testing::with(Density::Comfortable, || {
+            let edge = |e| rightmost_ink_x(&ink(e, 400, 70)).expect("the rig drew nothing");
+            let (link, drop) = (edge(link_row("Home-5G")), edge(dropdown_row()));
+            assert!((link - drop).abs() <= 1.0, "chevron ends at {link}, the dropdown at {drop}");
+            assert!((link - 396.0).abs() <= 1.0);
+        });
+    }
+
+    /// The whole row is the button: a press on its empty middle, past the
+    /// label and short of the value, still goes.
+    #[test]
+    fn a_link_row_presses_anywhere_along_it() {
+        density::testing::with(Density::Comfortable, || {
+            for at in [iced::Point::new(10.0, 32.0), iced::Point::new(200.0, 32.0), iced::Point::new(380.0, 10.0)] {
+                let row: Element<'static, u8> = LinkRow::new("Label", 3u8, FontScale::default()).value("Home-5G").into();
+                let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(400.0, 70.0), row);
+                use iced::mouse::{Button, Event as M};
+                sim.point_at(at);
+                let _ = sim.simulate([
+                    iced::Event::Mouse(M::CursorMoved { position: at }),
+                    iced::Event::Mouse(M::ButtonPressed(Button::Left)),
+                    iced::Event::Mouse(M::ButtonReleased(Button::Left)),
+                ]);
+                let sent: Vec<u8> = sim.into_messages().collect();
+                assert_eq!(sent, vec![3], "a press at {at:?}");
+            }
+        });
+    }
+
+    fn label_left(density: Density, build: impl Fn() -> Element<'static, ()>) -> f32 {
+        density::testing::with(density, || ink_box(&ink(build(), 400, 70)).expect("the rig drew nothing").x)
+    }
+
+    /// The dot hangs in the gutter, its right edge 12 before the label, and
+    /// the label is exactly where it was without it.
+    #[test]
+    fn the_waiting_dot_sits_12_left_of_the_label_and_the_label_does_not_move() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let plain = || -> Element<'static, ()> { SettingRow::new("Label", scale).control(Space::new()).into() };
+            let waiting = || -> Element<'static, ()> { SettingRow::new("Label", scale).control(Space::new()).waiting(true).into() };
+            let without = ink_box(&ink(plain(), 400, 70)).expect("the rig drew nothing").x;
+            let pixels = ink(waiting(), 400, 70);
+            let with = ink_box(&pixels).expect("the rig drew nothing");
+            // The dot is the first ink: its left edge is the row's.
+            assert!(with.x < 1.0, "the dot starts at {}", with.x);
+            // Its width: the lit run along its middle row.
+            let w = pixels.width() as usize;
+            let y = (32.0 * SCALE) as usize;
+            let lit = |x: usize| pixels.data()[(y * w + x) * 4..][..3] != [0, 0, 0][..];
+            let run = (0..w).take_while(|&x| lit(x)).count() as f32 / SCALE;
+            assert!((run - 6.0).abs() <= 1.0, "the dot is {run} wide");
+            // Label ink, past the dot: first lit pixel after the dot's run.
+            let after = (((run + 1.0) * SCALE) as usize..w).find(|&x| lit(x)).expect("no label") as f32 / SCALE;
+            assert!((after - without).abs() <= 0.7, "the label moved: {after} against {without}");
+            assert!((after - run - 12.0).abs() <= 2.0, "the label is {} after the dot", after - run);
+        });
+    }
+
+    #[test]
+    fn a_link_rows_label_starts_16_after_its_22_mark() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let blank = || -> Element<'static, ()> { Space::new().width(Length::Fixed(22.0)).height(Length::Fixed(22.0)).into() };
+            let marked = || -> Element<'static, ()> { LinkRow::new("Label", (), scale).mark(blank()).into() };
+            let bare = || -> Element<'static, ()> { LinkRow::new("Label", (), scale).into() };
+            let shift = label_left(Density::Comfortable, marked) - label_left(Density::Comfortable, bare);
+            assert!((shift - 38.0).abs() <= 0.7, "the label moved {shift} for a 22 mark and 16 of gap");
+        });
+    }
+
+    /// No card: only the words and the glyph are inked, and the rest of the
+    /// row is the page.
+    #[test]
+    fn the_state_line_has_no_card_behind_it() {
+        density::testing::with(Density::Comfortable, || {
+            let line: Element<'static, ()> = state_line(None, "62%, about 3 hours left", None, FontScale::default());
+            let pixels = ink(line, 400, 40);
+            let lit = ink_box(&pixels).expect("the rig drew nothing");
+            assert!(lit.width < 250.0, "ink spans {}: a fill behind the words", lit.width);
+            let w = pixels.width() as usize;
+            let at = |x: f32, y: f32| pixels.data()[(((y * SCALE) as usize) * w + (x * SCALE) as usize) * 4..][..3].to_vec();
+            assert_eq!(at(390.0, 5.0), vec![0, 0, 0]);
+            assert_eq!(at(390.0, 30.0), vec![0, 0, 0]);
+        });
+    }
+
+    /// Dim is the state's default and the warning colour is for one that
+    /// needs a look: R above B is the warning's yellow, B above R the dim's
+    /// grey-blue. (The rig's pixels are BGRA.)
+    #[test]
+    fn a_warning_value_is_the_warning_colour_and_a_plain_one_is_dim() {
+        density::testing::with(Density::Comfortable, || {
+            let warmth = |tone: Tint| {
+                let row: Element<'static, ()> = LinkRow::new("", (), FontScale::default()).value("Needs a look").value_tone(tone).into();
+                let pixels = ink(row, 400, 70);
+                let w = pixels.width() as usize;
+                // The value's own region, left of the chevron.
+                let (mut warm, mut n) = (0i64, 0);
+                for y in 0..pixels.height() as usize {
+                    for x in (200.0 * SCALE) as usize..(370.0 * SCALE) as usize {
+                        let p = &pixels.data()[(y * w + x) * 4..][..4];
+                        if p[2] > 100 || p[0] > 100 {
+                            warm += p[2] as i64 - p[0] as i64;
+                            n += 1;
+                        }
+                    }
+                }
+                assert!(n > 0, "the rig drew no value");
+                warm / n
+            };
+            assert!(warmth(Tint::Warning) > 30, "warning is not yellow");
+            assert!(warmth(Tint::Dim) < 0, "a plain value is not the dim grey-blue");
+        });
+    }
+
+    /// The three left edges, drawn together: a page's title and crumb at
+    /// the column edge where the hairlines start, and a section label and a
+    /// row's label 4 further in, level with each other.
+    #[test]
+    fn the_title_aligns_with_the_hairlines_and_the_section_label_with_the_row_labels() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            // Each drawn alone at the same x origin, so the first ink in
+            // each is that piece's own left edge.
+            let left = |e: Element<'static, ()>| ink_box(&ink(e, 500, 200)).expect("the rig drew nothing").x;
+            let title = left(page_heading(Vec::new(), "Illustrations", scale));
+            let section = left(super::super::section_heading("Label", scale));
+            let row_label = left(setting_list([setting_row(1, "Label", None, Space::new(), scale)]).into());
+            // Two rows: the hairline between them is the leftmost ink.
+            let hairline = left(
+                setting_list([
+                    setting_row(1, "Label", None, Space::new(), scale),
+                    setting_row(1, "Label", None, Space::new(), scale),
+                ])
+                .into(),
+            );
+            assert!((hairline - 14.0).abs() <= 0.7, "the hairline starts at {hairline}");
+            assert!((title - hairline).abs() <= 3.5, "the title starts at {title}, the hairline at {hairline}");
+            assert!((section - hairline - 4.0).abs() <= 2.5, "the section label starts at {section}");
+            assert!((section - row_label).abs() <= 1.5, "section label {section}, row label {row_label}");
+            // And a state line is level with the row labels too, not in
+            // the gutter.
+            let state = left(state_line(None, "Label", None, scale));
+            assert!((state - row_label).abs() <= 1.5, "state line {state}, row label {row_label}");
         });
     }
 }

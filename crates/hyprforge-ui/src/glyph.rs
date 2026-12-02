@@ -791,6 +791,78 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for StarGlyph {
     }
 }
 
+/// Which way a [`chevron`] points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Chevron {
+    /// A link: "this opens something". Half as wide as it is tall.
+    Right,
+    /// A dropdown's handle, a disclosure's open state. Twice as wide as
+    /// it is tall.
+    Down,
+}
+
+/// A thin drawn chevron, `side` long, in a box *exactly* as big as its ink.
+///
+/// Tight on purpose. The chevron ends a row, and a row's controls all end
+/// on one right edge; a chevron drawn in a padded square would end its ink
+/// a few pixels short of it, and every link row would be a hair left of the
+/// dropdown beside it. The stroke is inset by half its own width so the
+/// round caps stay inside the box. (`nav` is the loose, button-sized
+/// version.)
+pub fn chevron<'a, Message: 'a>(kind: Chevron, side: f32, color: iced::Color) -> Element<'a, Message> {
+    let (w, h) = match kind {
+        Chevron::Right => (side * 0.5, side),
+        Chevron::Down => (side, side * 0.5),
+    };
+    canvas(ChevronGlyph { kind, color }).width(Length::Fixed(w)).height(Length::Fixed(h)).into()
+}
+
+struct ChevronGlyph {
+    kind: Chevron,
+    color: iced::Color,
+}
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for ChevronGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let long = bounds.width.max(bounds.height);
+        let stroke = (long * 0.14).max(1.0);
+        let inset = stroke / 2.0;
+        let (w, h) = (bounds.width, bounds.height);
+        let path = canvas::Path::new(|b| match self.kind {
+            Chevron::Right => {
+                b.move_to(Point::new(inset, inset));
+                b.line_to(Point::new(w - inset, h / 2.0));
+                b.line_to(Point::new(inset, h - inset));
+            }
+            Chevron::Down => {
+                b.move_to(Point::new(inset, inset));
+                b.line_to(Point::new(w / 2.0, h - inset));
+                b.line_to(Point::new(w - inset, inset));
+            }
+        });
+        frame.stroke(
+            &path,
+            canvas::Stroke::default()
+                .with_color(self.color)
+                .with_width(stroke)
+                .with_line_cap(canvas::LineCap::Round)
+                .with_line_join(canvas::LineJoin::Round),
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
 /// The small marks the Comfortable look uses beside text, which no page
 /// or state already draws. Outline, one weight, like [`page`].
 ///

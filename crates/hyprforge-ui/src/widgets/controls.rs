@@ -10,7 +10,7 @@ use crate::density::{self, ControlWidth, Density};
 use crate::theme::{self, surface, FontScale};
 use iced::widget::overlay::menu;
 use iced::widget::text::LineHeight;
-use iced::widget::{button, container, pick_list, row, slider, text, text_input, toggler, PickList, TextInput, Toggler};
+use iced::widget::{button, container, pick_list, row, slider, text, text_input, toggler, TextInput, Toggler};
 use iced::{Background, Border, Element, Length, Pixels};
 
 // --- toggle ----------------------------------------------------------------
@@ -292,20 +292,48 @@ pub fn dropdown<'a, T, L, V, Message>(
     on_select: impl Fn(T) -> Message + 'a,
     width: ControlWidth,
     scale: FontScale,
-) -> PickList<'a, T, L, V, Message>
+) -> Element<'a, Message>
 where
     T: ToString + PartialEq + Clone + 'a,
     L: std::borrow::Borrow<[T]> + 'a,
     V: std::borrow::Borrow<T> + 'a,
     Message: Clone + 'a,
 {
-    pick_list(options, selected, on_select)
-        .width(Length::Fixed(density::control_width(width, scale)))
-        .padding(control_padding(scale))
+    let wide = density::control_width(width, scale);
+    let mut padding = control_padding(scale);
+    let comfortable = density::active() == Density::Comfortable;
+    if comfortable {
+        // Room on the right for the chevron drawn over it below.
+        padding.right = scale.apply(12.0 + 10.0 + 8.0);
+    }
+    let list = pick_list(options, selected, on_select)
+        .width(Length::Fixed(wide))
+        .padding(padding)
         .text_size(scale.apply(density::VALUE_TEXT_BASE))
         .text_line_height(LineHeight::Absolute(Pixels(scale.apply(CONTROL_LINE_BASE))))
         .style(dropdown_style)
-        .menu_style(dropdown_menu_style)
+        .menu_style(dropdown_menu_style);
+    if !comfortable {
+        return list.into();
+    }
+    // The pictures draw a thin chevron where iced draws a filled triangle,
+    // and a `pick_list` can only take a glyph from a font. So its own
+    // handle is switched off and a drawn chevron laid over that end of it:
+    // a container takes no part in pointer events, so a press on it still
+    // reaches the list beneath.
+    let chevron = crate::glyph::chevron(crate::glyph::Chevron::Down, scale.apply(10.0), theme::text_dim());
+    iced::widget::stack![
+        list.handle(pick_list::Handle::None),
+        container(chevron)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_right(Length::Fill)
+            .center_y(Length::Fill)
+            .padding(iced::Padding { right: scale.apply(12.0), ..iced::Padding::ZERO }),
+    ]
+    .width(Length::Fixed(wide))
+    .height(Length::Fixed(density::control_height(scale)))
+    .into()
 }
 
 /// A text field, one [`density::control_height`] tall and a fixed
@@ -585,7 +613,7 @@ mod tests {
     }
 
     fn a_dropdown(choice: &str, width: ControlWidth) -> Element<'static, ()> {
-        dropdown(options(), Some(choice.to_string()), |_| (), width, FontScale::default()).into()
+        dropdown(options(), Some(choice.to_string()), |_| (), width, FontScale::default())
     }
 
     fn a_field(width: ControlWidth) -> Element<'static, ()> {
@@ -609,7 +637,7 @@ mod tests {
                 let scale = FontScale(s);
                 let tall = 36.0 * s;
                 let mut makers: Vec<(&str, Element<'static, ()>)> = vec![
-                    ("dropdown", dropdown(options(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale).into()),
+                    ("dropdown", dropdown(options(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale)),
                     ("text field", text_field("name", "value", ControlWidth::M, scale).on_input(|_| ()).into()),
                     ("number field", text_field("1", "22", ControlWidth::S, scale).on_input(|_| ()).into()),
                     ("two-way choice", segmented_choice(&["On", "Off"], Some(&"On"), |l| l.to_string(), |_| (), scale)),
@@ -628,7 +656,7 @@ mod tests {
                 let drawn_names = ["dropdown", "text field", "two-way choice", "search field"];
                 for name in drawn_names {
                     let element: Element<'static, ()> = match name {
-                        "dropdown" => dropdown(options(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale).into(),
+                        "dropdown" => dropdown(options(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale),
                         "text field" => text_field("name", "value", ControlWidth::M, scale).on_input(|_| ()).into(),
                         "two-way choice" => segmented_choice(&["On", "Off"], Some(&"On"), |l| l.to_string(), |_| (), scale),
                         _ => search_field("Search", "", |_| (), None, None, scale).into(),
@@ -798,7 +826,7 @@ mod tests {
         assert!((size_of(a_field(ControlWidth::M)).height - 28.0).abs() < 0.01);
         assert_eq!(compact.width, 240.0, "widths are the same in both densities");
         let scale = FontScale(1.5);
-        let scaled = size_of(dropdown(options(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale).into());
+        let scaled = size_of(dropdown(options(), Some("5 minutes".to_string()), |_| (), ControlWidth::M, scale));
         assert!((scaled.height - 42.0).abs() < 0.01);
     }
 
@@ -831,5 +859,38 @@ mod tests {
             assert!(near(drawn.width, 600.0), "{} wide at {s}", drawn.width);
             assert!(near(drawn.height, height), "{} tall at {s}", drawn.height);
         }
+    }
+
+    /// The chevron is drawn over the end of the list, and a press on it
+    /// must still open the list — the control the owner named must not go
+    /// dead at its right end. Pressed at the chevron's own centre, then
+    /// the second option in the list that opens.
+    #[test]
+    fn a_press_on_the_chevron_opens_the_dropdown_and_an_option_can_be_chosen() {
+        use iced::mouse::{Button, Event as M};
+        comfortable(|| {
+            let element: Element<'static, String> = dropdown(
+                options(),
+                Some("5 minutes".to_string()),
+                |chosen: String| chosen,
+                ControlWidth::M,
+                FontScale::default(),
+            );
+            let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(400.0, 300.0), element);
+            let click = |sim: &mut iced_test::Simulator<'_, String>, at: iced::Point| {
+                sim.point_at(at);
+                let _ = sim.simulate([
+                    iced::Event::Mouse(M::CursorMoved { position: at }),
+                    iced::Event::Mouse(M::ButtonPressed(Button::Left)),
+                    iced::Event::Mouse(M::ButtonReleased(Button::Left)),
+                ]);
+            };
+            // 240 wide, the chevron 10 wide and 12 from the end.
+            click(&mut sim, iced::Point::new(240.0 - 12.0 - 5.0, 18.0));
+            // The list opens under the field; its second option.
+            click(&mut sim, iced::Point::new(60.0, 36.0 + 36.0 + 18.0));
+            let chosen: Vec<String> = sim.into_messages().collect();
+            assert_eq!(chosen, vec!["Show the power menu".to_string()]);
+        });
     }
 }

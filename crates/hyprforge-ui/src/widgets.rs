@@ -12,6 +12,7 @@ mod anchor;
 mod badges;
 mod change;
 mod clamped_text;
+mod crumbs;
 mod drag;
 mod controls;
 mod field;
@@ -34,6 +35,7 @@ pub use anchor::{anchored, Anchored};
 pub use badges::{chip, config_line, keycap, removable_chip};
 pub use change::{change_row, Change};
 pub use drag::{drag_card, drop_target_style, DragCard, DropLook};
+pub use crumbs::{breadcrumb, Crumb};
 pub use clamped_text::{clamp, clamped_text, ClampedText, ELLIPSIS};
 pub use controls::{
     dropdown, dropdown_menu_style, dropdown_style, segment_style, segmented, segmented_choice,
@@ -42,8 +44,9 @@ pub use controls::{
 };
 pub use field::{inset_field_style, inset_input_style, search_field, token_field};
 pub use layout::{
-    hero_card, hint_text, page_header, pending_bar, pending_label, setting_list, setting_row,
-    setting_row_style, status_dot, undo_bar, SettingRow, SETTING_ROW_GAP,
+    hero_card, hint_text, page_header, page_heading, pending_bar, pending_label, setting_list,
+    setting_row, setting_row_style, state_line, status_dot, undo_bar, LinkRow, SettingRow,
+    SETTING_ROW_GAP,
 };
 pub use marquee::{band_rect, edge_scroll, marquee, Marquee};
 pub use menu::{context_menu, menu_item_style, menu_overlay, menu_padding, menu_separator_height, menu_size, place_menu, pointer, MenuRow, MENU_SEPARATOR, MENU_WIDTH};
@@ -52,7 +55,7 @@ pub use nav::{nav_rail, nav_row, nav_sidebar, sidebar_toggle, NavGroup, NavItem,
 pub use panel::{fact, fact_row, panel_tabs, stat_tile};
 pub use ring::{countdown_ring, remaining_fraction};
 pub use scrim::{scrim, scrim_color, SCRIM_ALPHA};
-pub use selection::{section_label, selectable_row_style, spaced_caps, Tint};
+pub use selection::{section_heading, section_label, selectable_row_style, spaced_caps, Tint};
 pub use split::{split_handle, split_ratio, SPLIT_HANDLE_WIDTH};
 pub use suggestions::{suggestions, Suggestion};
 pub use wheel_zoom::{steps_from_pixels, wheel_zoom, WheelZoom, PIXELS_PER_STEP};

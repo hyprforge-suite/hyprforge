@@ -2853,6 +2853,7 @@ dependencies = [
  "hyprforge-look",
  "iced",
  "iced_runtime",
+ "iced_test",
  "iced_tiny_skia",
  "tiny-skia",
  "unicode-segmentation",

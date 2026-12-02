@@ -131,6 +131,24 @@ fn section_label_content(density: Density, title: &str) -> String {
     }
 }
 
+/// [`section_label`] as a heading above a Comfortable list: the label,
+/// indented to sit level with the row labels beneath it — one
+/// [`density::row_gutter`] and a row's own 4px padding in from the list's
+/// left edge, which is 4 further in than a page's title.
+///
+/// A separate function because a `Text` has no padding to carry that
+/// indent, and `section_label` has always returned one. Compact has no
+/// gutter and no padding: this is `section_label` there.
+pub fn section_heading<'a, Message: 'a>(title: &str, scale: FontScale) -> iced::Element<'a, Message> {
+    let indent = match density::active() {
+        Density::Compact => 0.0,
+        Density::Comfortable => density::row_gutter(scale) + scale.apply(4.0),
+    };
+    iced::widget::container(section_label(title, scale))
+        .padding(iced::Padding { left: indent, ..iced::Padding::ZERO })
+        .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
