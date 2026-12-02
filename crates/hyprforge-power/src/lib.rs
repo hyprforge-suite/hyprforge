@@ -63,6 +63,14 @@
 //! named too: a machine can genuinely have no battery
 //! ([`backend::BatteryBackend::battery`] returning `Ok(None)`), and that
 //! is a normal machine, not an error.
+//!
+//! # The battery's health and history
+//!
+//! [`backend::BatteryBackend`] also answers `health` (what the battery holds
+//! now as a whole percent of when it was new, and its charge cycles) and
+//! `history` (the charge over a span, oldest first, with the stretches the
+//! machine was asleep kept as gaps rather than 0%). Both have default bodies
+//! that say "not known", so a backend written before them still compiles.
 
 pub mod backend;
 #[cfg(feature = "config")]
@@ -80,8 +88,8 @@ pub use keep_awake::DetachedBackend;
 pub use logind::LogindBackend;
 pub use power_profiles::PowerProfilesDaemonBackend;
 pub use types::{
-    BatteryError, BatteryInfo, BatteryState, InhibitError, InhibitorInfo, MachineAction,
-    HoldCookie, MachineError, Permission, PowerProfile, ProfileError, ProfileHold, What, WhatSet,
+    BatteryError, BatteryHealth, BatteryInfo, BatteryState, HistoryPoint,
+    InhibitError, InhibitorInfo, MachineAction, HoldCookie, MachineError, Permission, PowerProfile, ProfileError, ProfileHold, What, WhatSet,
     LOW_BATTERY_PERCENT,
 };
 pub use upower::UPowerBackend;

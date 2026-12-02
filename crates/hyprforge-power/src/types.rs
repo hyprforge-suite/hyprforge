@@ -261,6 +261,41 @@ impl BatteryInfo {
     }
 }
 
+/// How worn the battery is, as UPower reports it.
+///
+/// A separate value from [`BatteryInfo`] because it changes over months,
+/// not seconds, and because a battery can report a charge level without
+/// reporting either of these.
+// Public fields without `#[non_exhaustive]`, like `BatteryInfo`: a field
+// added later is a breaking change for every struct literal outside this crate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatteryHealth {
+    /// What the battery holds when full now, as a whole percent of what it
+    /// held when new (UPower's `Capacity`, which is `EnergyFull` over
+    /// `EnergyFullDesign`). Never above 100: a fresh cell that measures
+    /// over its rating is "as good as new", and a `u8` that said 103 would
+    /// invite a progress bar to overflow.
+    pub capacity_percent: u8,
+    /// Full charge cycles so far. `None` when the battery does not count
+    /// them (UPower says `-1`) — never `Some(0)`, which would say "brand
+    /// new" about a battery nobody has measured.
+    pub charge_cycles: Option<u32>,
+}
+
+/// One sample of the battery's charge history.
+// Public fields without `#[non_exhaustive]`; see `BatteryHealth`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HistoryPoint {
+    pub at: std::time::SystemTime,
+    /// 0..=100, or `None` where UPower recorded nothing — the machine was
+    /// asleep or off. A gap is not an empty battery, and drawing it as one
+    /// would put a cliff to 0% in every night's chart.
+    pub percent: Option<f32>,
+    /// The same vocabulary as [`BatteryInfo::state`], through the same
+    /// `BatteryState::from_upower`. A gap's state is `Unknown`.
+    pub state: BatteryState,
+}
+
 /// What went wrong asking UPower about the battery, in terms a screen can
 /// show without saying "check the logs" (vision pillar #3).
 ///

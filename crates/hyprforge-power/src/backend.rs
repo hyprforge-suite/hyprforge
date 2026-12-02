@@ -18,7 +18,7 @@
 //! backend itself going away.
 
 use crate::types::{
-    BatteryError, BatteryInfo, HoldCookie, InhibitError, InhibitorInfo, MachineAction,
+    BatteryError, BatteryHealth, BatteryInfo, HistoryPoint, HoldCookie, InhibitError, InhibitorInfo, MachineAction,
     MachineError, Permission, PowerProfile, ProfileError, ProfileHold, WhatSet,
 };
 
@@ -66,6 +66,33 @@ pub trait BatteryBackend: Send + Sync {
     /// confused, which is the whole reason this returns an `Option`
     /// inside a `Result` rather than an empty/default `BatteryInfo`.
     async fn battery(&self) -> Result<Option<BatteryInfo>, BatteryError>;
+
+    /// How worn the battery is. `Ok(None)` when there is no system
+    /// battery, or it does not report its capacity — "not known" and never
+    /// a made-up 100%. `Err(..)` is UPower not answering.
+    ///
+    /// The default says "not known": a backend written before this method
+    /// existed keeps compiling and keeps saying nothing.
+    async fn health(&self) -> Result<Option<BatteryHealth>, BatteryError> {
+        Ok(None)
+    }
+
+    /// The battery's charge over the last `span`, at most `points`
+    /// samples, oldest first. An empty list means the machine has no
+    /// battery or UPower has recorded nothing yet; a failure is `Err`, so
+    /// the two are never the same on screen. Both arguments are capped
+    /// ([`crate::upower::MAX_HISTORY_POINTS`], [`crate::upower::MAX_HISTORY_SPAN`]).
+    ///
+    /// The default is an empty history, for the same reason as
+    /// [`BatteryBackend::health`].
+    async fn history(
+        &self,
+        span: std::time::Duration,
+        points: u32,
+    ) -> Result<Vec<HistoryPoint>, BatteryError> {
+        let _ = (span, points);
+        Ok(Vec::new())
+    }
 }
 
 /// The boundary between this crate's logic and `power-profiles-daemon`.
@@ -343,6 +370,11 @@ pub mod mock {
         /// path — kept entirely separate from `battery` being `None`,
         /// which means "no battery on this machine".
         pub unavailable: Mutex<bool>,
+        /// What `health` answers; `None` is "no battery, or it does not
+        /// say".
+        pub health: Mutex<Option<BatteryHealth>>,
+        /// What `history` answers, oldest first.
+        pub history: Mutex<Vec<HistoryPoint>>,
     }
 
     impl BatteryMockBackend {
@@ -363,6 +395,20 @@ pub mod mock {
         async fn battery(&self) -> Result<Option<BatteryInfo>, BatteryError> {
             self.guard()?;
             Ok(*self.battery.lock().unwrap())
+        }
+
+        async fn health(&self) -> Result<Option<BatteryHealth>, BatteryError> {
+            self.guard()?;
+            Ok(*self.health.lock().unwrap())
+        }
+
+        async fn history(
+            &self,
+            _span: std::time::Duration,
+            _points: u32,
+        ) -> Result<Vec<HistoryPoint>, BatteryError> {
+            self.guard()?;
+            Ok(self.history.lock().unwrap().clone())
         }
     }
 
@@ -589,7 +635,59 @@ mod tests {
     // --- BatteryBackend --------------------------------------------------
 
     use super::mock::{BatteryMockBackend, PowerProfilesMockBackend};
-    use crate::types::BatteryState;
+    use crate::types::{BatteryHealth, BatteryState, HistoryPoint};
+
+    /// A backend written before `health` and `history` existed: it
+    /// implements `battery` and nothing else, which is what a pinned
+    /// component's own implementation looks like.
+    struct BatteryOnlyBackend;
+
+    #[async_trait::async_trait]
+    impl BatteryBackend for BatteryOnlyBackend {
+        async fn battery(&self) -> Result<Option<BatteryInfo>, BatteryError> {
+            Ok(None)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_machine_with_no_battery_has_no_health_and_no_history_and_that_is_not_an_error() {
+        let day = std::time::Duration::from_secs(86_400);
+        // The defaults a backend gets for free, and the mock with nothing set.
+        assert_eq!(BatteryOnlyBackend.health().await.unwrap(), None);
+        assert!(BatteryOnlyBackend.history(day, 96).await.unwrap().is_empty());
+        let mock = BatteryMockBackend::new();
+        assert_eq!(mock.health().await.unwrap(), None);
+        assert!(mock.history(day, 96).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_upower_fails_health_and_history_rather_than_reporting_none() {
+        let backend = BatteryMockBackend::new();
+        *backend.unavailable.lock().unwrap() = true;
+        assert!(matches!(backend.health().await, Err(BatteryError::Unavailable)));
+        assert!(matches!(
+            backend.history(std::time::Duration::from_secs(60), 1).await,
+            Err(BatteryError::Unavailable)
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_mock_hands_back_the_health_and_history_it_was_given() {
+        let backend = BatteryMockBackend::new();
+        let health = BatteryHealth { capacity_percent: 86, charge_cycles: Some(207) };
+        let point = HistoryPoint {
+            at: std::time::UNIX_EPOCH,
+            percent: Some(50.0),
+            state: BatteryState::Charging,
+        };
+        *backend.health.lock().unwrap() = Some(health);
+        *backend.history.lock().unwrap() = vec![point];
+        assert_eq!(backend.health().await.unwrap(), Some(health));
+        assert_eq!(
+            backend.history(std::time::Duration::from_secs(60), 1).await.unwrap(),
+            vec![point]
+        );
+    }
 
     #[tokio::test]
     async fn a_machine_with_no_battery_is_not_confused_with_upower_being_down() {

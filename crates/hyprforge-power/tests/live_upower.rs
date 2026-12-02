@@ -119,3 +119,47 @@ async fn a_reported_time_remaining_is_never_negative_or_absurdly_long() {
         Err(e) => panic!("reading the battery failed: {e}"),
     }
 }
+
+/// What only the real UPower can answer: that `Capacity` is a `d`,
+/// `ChargeCycles` an `i`, and `GetHistory(suu)` an `a(udu)` this crate
+/// can read — one property pair and one call, nothing written.
+#[tokio::test]
+#[ignore = "live (UPower): changes nothing"]
+async fn upower_answers_health_and_history_for_the_system_battery() {
+    let Some(backend) = backend().await else { return };
+    match backend.battery().await {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            eprintln!("{SKIP_MARKER} no system battery");
+            return;
+        }
+        Err(BatteryError::Unavailable) => {
+            eprintln!("{SKIP_MARKER} UPower is not running");
+            return;
+        }
+        Err(e) => panic!("reading the battery failed: {e}"),
+    }
+
+    match backend.health().await {
+        Ok(Some(health)) => {
+            assert!(health.capacity_percent <= 100);
+            println!("health: {health:?}");
+        }
+        Ok(None) => eprintln!("{SKIP_MARKER} this battery does not report its capacity"),
+        Err(e) => panic!("reading the battery's health failed: {e}"),
+    }
+
+    let day = std::time::Duration::from_secs(24 * 3600);
+    match backend.history(day, 96).await {
+        Ok(history) => {
+            assert!(history.len() <= hyprforge_power::upower::MAX_HISTORY_POINTS as usize);
+            assert!(
+                history.windows(2).all(|w| w[0].at <= w[1].at),
+                "history must come back oldest first"
+            );
+            assert!(history.iter().flat_map(|p| p.percent).all(|p| (0.0..=100.0).contains(&p)));
+            println!("history: {} points", history.len());
+        }
+        Err(e) => panic!("reading the battery's history failed: {e}"),
+    }
+}
