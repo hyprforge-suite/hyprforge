@@ -71,8 +71,22 @@ left, and move an item back to its section if it stops.
   and button 36 tall and 240 wide on one right edge, rows 64, row text
   15, titles 28. One change asked for: Home "more like windows overview
   page that just links you to those locations" — links with their
-  state, no controls. Next: that Home, then the shared design-system
-  change in `hyprforge-ui`, then the remaining sections in this look.
+  state, no controls. Built since, on local branches `forge/settings-c`
+  (monorepo and Settings), nothing pushed: `hyprforge-ui` has a
+  Comfortable density beside the Compact one every other app keeps, with
+  the rows, link rows, headings, breadcrumb and sidebar the design needs;
+  Settings opens on Home, its sidebar is Home and the seven groups, every
+  old page lives in exactly one place (twenty-four pages), search results
+  replace the page, Home and group pages say what each place is, and a
+  page with changes waiting has a dot. Sleep and hibernate and Battery
+  and power are the first two pages drawn fresh
+  (`.forge/specs/settings-c.md`, passes L1-L4, S1-S6, P1, P2). Left of
+  that spec: S7 (the narrow window), W1 and P3 (battery health and the
+  24-hour chart), L5-L7, T1 (the tray's icon). Left of the overhaul: the
+  other twenty-two pages are old bodies in the new frame, each to be
+  redone section by section; the lid, power-button and timer rows wait
+  for the power service. It must not be released before the user has
+  looked: renders in `.forge/renders/` and on the decisions page.
   Feeding it: `.forge/specs/settings-staged.md` (nothing applies
   instantly; what waits for Apply settled, all eight as suggested) and `.forge/specs/sleep-hibernate.md` (what
   sleep does today and what better takes). *Added 2026-12-01.*
@@ -83,6 +97,14 @@ left, and move an item back to its section if it stops.
 Things only the user can do — an account, a password, a decision, or
 someone watching the screen. Ranked by what each one unblocks.
 
+- [check] **Look at the rebuilt Settings.** Design C is the real app on
+  `forge/settings-c` now, drawn with made-up data on the decisions
+  page's "Built overnight" tab, with nine questions beside it (where a
+  sub-page's link sits; Home waiting up to 1.5s for its rows; "Privacy"
+  as a title; where `idle` opens; and wording). Everything after it —
+  the other twenty-two pages — follows what is said there. Run it for
+  real with an isolated config (`install-locally` skill) before it is
+  landed. *Added 2026-12-02.*
 - [feature] **Settings for everyday users: the pages not yet walked
   together.** The user, 2026-11-08: "less linux hacker vibe and more
   everyday end user vibe". Keybinds, Window rules, config names behind

@@ -70,7 +70,16 @@ pub fn toggle_style(t: &iced::Theme, status: toggler::Status) -> toggler::Style 
         // that would make it look on.
         background_border_width: if hovered && !is_on { 1.0 } else { 0.0 },
         background_border_color: theme::text_dim(),
-        foreground: Background::Color(fade(surface::sidebar())),
+        // Comfortable off: the thumb in the dim text colour. The dark
+        // thumb on the grey track is what Compact draws, and in the
+        // pictures it is a light one — a switch that is off has to read as
+        // a switch. (Compact has the same dark thumb and keeps it: Files'
+        // and the process manager's pixels do not move here.)
+        foreground: Background::Color(fade(if !is_on && density::active() == Density::Comfortable {
+            theme::text_dim()
+        } else {
+            surface::sidebar()
+        })),
         foreground_border_width: 0.0,
         foreground_border_color: iced::Color::TRANSPARENT,
         text_color: Some(theme::text()),
@@ -1338,5 +1347,21 @@ mod tests {
         let held = FACES.with(|faces| faces.borrow().len());
         assert!(held <= FACE_CACHE_MAX, "{held} faces held");
         assert!(held > 0);
+    }
+
+    /// A switch that is off has to read as one: in Comfortable the thumb is
+    /// the dim text colour, as in the pictures. Compact keeps the dark
+    /// thumb it has always drawn.
+    #[test]
+    fn a_comfortable_switch_that_is_off_has_a_light_thumb_and_a_compact_one_keeps_its_dark_one() {
+        let t = theme::app_theme();
+        let off = |d| with(d, || toggle_style(&t, toggler::Status::Active { is_toggled: false }));
+        let on = |d| with(d, || toggle_style(&t, toggler::Status::Active { is_toggled: true }));
+        assert_eq!(off(Density::Comfortable).foreground, Background::Color(theme::text_dim()));
+        assert_eq!(off(Density::Compact).foreground, Background::Color(surface::sidebar()));
+        // An on switch's thumb is the same in both: dark on the accent.
+        assert_eq!(on(Density::Comfortable).foreground, on(Density::Compact).foreground);
+        // And the track it sits on is the visible border grey.
+        assert_eq!(off(Density::Comfortable).background, Background::Color(surface::card_border()));
     }
 }

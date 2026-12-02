@@ -360,6 +360,30 @@ fn row_gutter_for(density: Density, scale: FontScale) -> f32 {
     }
 }
 
+/// A hint's text size **unscaled**: 11.7 in Compact, 14 in Comfortable.
+pub(crate) fn hint_base_for(density: Density) -> f32 {
+    match density {
+        Density::Compact => META_TEXT_BASE * 0.9,
+        Density::Comfortable => VALUE_TEXT_BASE,
+    }
+}
+
+/// The size a hint is drawn at, **scaled** — what [`crate::widgets::hint_text`]
+/// uses, for a caller sizing a slot for a hint line it has not drawn yet.
+pub fn hint_size(scale: FontScale) -> f32 {
+    scale.apply(hint_base_for(active()))
+}
+
+/// iced's default line height as a multiple of the text size: what every
+/// text here is laid out in unless it is given an absolute one.
+pub const LINE_HEIGHT_RATIO: f32 = 1.3;
+
+/// How tall one line of a hint is, **scaled**: [`hint_size`] times
+/// [`LINE_HEIGHT_RATIO`]. Two lines of hint are twice this.
+pub fn hint_line_height(scale: FontScale) -> f32 {
+    hint_size(scale) * LINE_HEIGHT_RATIO
+}
+
 /// Text in the value position of a Comfortable row — a value, a hint, a
 /// control's own text, a breadcrumb. **Unscaled**, like the other text
 /// bases: hand it to `scaled_text`.
@@ -609,5 +633,22 @@ mod tests {
                 assert!(nested_radius_for(density, outer) <= inner_radius_for(density, outer));
             }
         }
+    }
+
+    /// What Settings sizes a two-line hint slot from: the hint's size and
+    /// its line, in both densities, and at a scale.
+    #[test]
+    fn the_hint_size_and_line_height_are_public_and_match_what_is_drawn() {
+        assert_eq!(hint_size(FontScale::default()), 11.7);
+        testing::with(Density::Comfortable, || {
+            assert_eq!(hint_size(FontScale::default()), 14.0);
+            assert!((hint_line_height(FontScale::default()) - 18.2).abs() < 0.001);
+            assert!((hint_line_height(FontScale(1.25)) - 14.0 * 1.25 * 1.3).abs() < 0.001);
+            // And it is what a one-line hint lays out as.
+            let mut hint: iced::Element<'static, ()> = crate::widgets::hint_text("Hint", FontScale::default()).into();
+            let drawn = crate::widgets::testing::measure(&mut hint, 300.0).height;
+            assert!((drawn - hint_line_height(FontScale::default())).abs() < 0.01, "a hint line is {drawn}");
+        });
+        assert_eq!(LINE_HEIGHT_RATIO, 1.3);
     }
 }

@@ -162,10 +162,7 @@ pub fn hint_text<'a>(content: impl IntoFragment<'a>, scale: FontScale) -> iced::
 
 /// A hint's text size, **unscaled**: 11.7 in Compact, 14 in Comfortable.
 fn hint_size_for(density: Density) -> f32 {
-    match density {
-        Density::Compact => density::META_TEXT_BASE * 0.9,
-        Density::Comfortable => density::VALUE_TEXT_BASE,
-    }
+    density::hint_base_for(density)
 }
 
 /// A row's label size, **unscaled**: 13.5 in Compact, 15 in Comfortable.
@@ -328,6 +325,14 @@ impl<'a, Message: 'a> From<SettingRow<'a, Message>> for Element<'a, Message> {
         let mut label = label.push(strut);
         if let Some(mark) = mark {
             let gap = if density == Density::Comfortable { 16.0 } else { spacing::SM };
+            // Comfortable: the mark sits in a 22 box whatever its own size,
+            // so the label is where the pictures put it whether a page
+            // draws its mark at 18, 20 or 22.
+            let mark: Element<'a, Message> = if density == Density::Comfortable {
+                container(mark).center(Length::Fixed(scale.apply(MARK_BOX))).into()
+            } else {
+                mark
+            };
             label = label.push(mark).push(Space::new().width(Length::Fixed(scale.apply(gap))));
         }
         let label = label.push(left.width(Length::Fill));
@@ -351,6 +356,9 @@ impl<'a, Message: 'a> From<SettingRow<'a, Message>> for Element<'a, Message> {
     }
 }
 
+/// The box a row's or a state line's mark is centred in, at 100%.
+const MARK_BOX: f32 = 22.0;
+
 // --- link rows --------------------------------------------------------------
 
 /// A row that opens something: its label, an optional dim state phrase,
@@ -368,6 +376,7 @@ pub struct LinkRow<'a, Message> {
     hint: Option<Element<'a, Message>>,
     mark: Option<Element<'a, Message>>,
     waiting: bool,
+    selected: bool,
     scale: FontScale,
 }
 
@@ -375,7 +384,7 @@ impl<'a, Message: Clone + 'a> LinkRow<'a, Message> {
     /// A link row saying `label` that sends `on_press` when pressed
     /// anywhere along it.
     pub fn new(label: impl IntoFragment<'a>, on_press: Message, scale: FontScale) -> Self {
-        Self { label: label.into_fragment(), on_press, value: None, tone: Tint::Dim, hint: None, mark: None, waiting: false, scale }
+        Self { label: label.into_fragment(), on_press, value: None, tone: Tint::Dim, hint: None, mark: None, waiting: false, selected: false, scale }
     }
 
     /// Where the thing stands, in the value position: "Home-5G".
@@ -404,6 +413,14 @@ impl<'a, Message: Clone + 'a> LinkRow<'a, Message> {
         self
     }
 
+    /// This row is the one Enter would open — a search result being
+    /// walked through. It wears its hover look held on: the same surface a
+    /// pointer over it shows, and no colour of its own.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
     /// Changes not applied on the page this opens: the gutter dot.
     pub fn waiting(mut self, waiting: bool) -> Self {
         self.waiting = waiting;
@@ -413,16 +430,21 @@ impl<'a, Message: Clone + 'a> LinkRow<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<LinkRow<'a, Message>> for Element<'a, Message> {
     fn from(link: LinkRow<'a, Message>) -> Self {
-        let LinkRow { label, on_press, value, tone, hint, mark, waiting, scale } = link;
+        let LinkRow { label, on_press, value, tone, hint, mark, waiting, selected, scale } = link;
         let color = match tone {
             Tint::Warning => theme::warning(),
             _ => theme::text_dim(),
         };
-        let mut control = row![].spacing(scale.apply(12.0)).align_y(iced::Alignment::Center);
+        // From the pictures, measured: the chevron's ink ends 6 short of the
+        // controls' right edge, and the state ends 20 before the chevron.
+        let mut control = row![].spacing(scale.apply(20.0)).align_y(iced::Alignment::Center);
         if let Some(value) = value {
             control = control.push(scaled_text(value, density::VALUE_TEXT_BASE, scale).color(color));
         }
-        control = control.push(crate::glyph::chevron(crate::glyph::Chevron::Right, scale.apply(12.0), theme::text_dim()));
+        control = control.push(
+            container(crate::glyph::chevron(crate::glyph::Chevron::Right, scale.apply(12.0), theme::text_dim()))
+                .padding(iced::Padding { right: scale.apply(6.0), ..iced::Padding::ZERO }),
+        );
         let mut line = SettingRow::new(label, scale).control(control).waiting(waiting);
         if let Some(hint) = hint {
             line = line.hint(hint);
@@ -435,8 +457,9 @@ impl<'a, Message: Clone + 'a> From<LinkRow<'a, Message>> for Element<'a, Message
             .width(Length::Fill)
             .padding(0)
             .on_press(on_press)
-            .style(|_t: &iced::Theme, status| button::Style {
-                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+            .style(move |_t: &iced::Theme, status| button::Style {
+                // Selected is hovered, held: the same surface, no new colour.
+                background: (selected || matches!(status, button::Status::Hovered | button::Status::Pressed))
                     .then(|| Background::Color(theme::row_tint())),
                 text_color: theme::text(),
                 ..button::Style::default()
@@ -457,7 +480,9 @@ pub fn state_line<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let mut line = row![].spacing(scale.apply(16.0)).align_y(iced::Alignment::Center);
     if let Some(mark) = mark {
-        line = line.push(mark);
+        // A 22 box, as a row's mark is, so the words start where they do
+        // beside a link row's however large the page draws its mark.
+        line = line.push(container(mark).center(Length::Fixed(scale.apply(MARK_BOX))));
     }
     let line = line.push(scaled_text(text, density::ROW_TEXT_BASE, scale).color(theme::text()));
     // Level with the row labels, which is where the pictures put it: in
@@ -997,18 +1022,76 @@ mod tests {
         LinkRow::new("Label", (), FontScale::default()).value(value).into()
     }
 
-    /// A link row's chevron ends where a dropdown beside it ends — the
-    /// controls' one right edge — because the chevron is drawn in a box as
-    /// tight as its ink.
+    /// Measured off the approved pictures (s01, s04, s05): a link row's
+    /// chevron ink ends 6 short of where a dropdown ends — the chevron
+    /// is drawn in a 12 box whose ink sits in from its edge — and the state
+    /// phrase ends 20 before the chevron's ink starts.
     #[test]
-    fn a_link_rows_chevron_ends_on_the_controls_right_edge() {
+    fn a_link_rows_chevron_ends_6_short_of_the_controls_right_edge() {
         density::testing::with(Density::Comfortable, || {
             let edge = |e| rightmost_ink_x(&ink(e, 400, 70)).expect("the rig drew nothing");
             let (link, drop) = (edge(link_row("Home-5G")), edge(dropdown_row()));
-            assert!((link - drop).abs() <= 1.0, "chevron ends at {link}, the dropdown at {drop}");
-            assert!((link - 396.0).abs() <= 1.0);
+            assert!((drop - link - 6.0).abs() <= 1.0, "chevron ends at {link}, the dropdown at {drop}");
+            // The value's right ink, left of the chevron's ink, 20 clear.
+            let pixels = ink(link_row("Home-5G"), 400, 70);
+            let w = pixels.width() as usize;
+            let lit_cols: Vec<usize> = (0..w).filter(|&x| (20..50).any(|y| pixels.data()[((y as f32 * SCALE) as usize * w + x) * 4..][..3] != [0, 0, 0][..])).collect();
+            // Runs of ink: the last two are the value and the chevron.
+            let mut runs: Vec<(usize, usize)> = Vec::new();
+            for x in lit_cols {
+                match runs.last_mut() {
+                    Some(r) if x <= r.1 + (3.0 * SCALE) as usize => r.1 = x,
+                    _ => runs.push((x, x)),
+                }
+            }
+            let (value, chevron) = (runs[runs.len() - 2], runs[runs.len() - 1]);
+            let gap = (chevron.0 - value.1) as f32 / SCALE;
+            assert!((gap - 20.0).abs() <= 2.0, "the value ends {gap} before the chevron");
         });
     }
+
+    /// A row Enter would open wears the hover look held on — the row tint
+    /// the pointer shows, no colour of its own — in both densities.
+    #[test]
+    fn a_selected_link_row_wears_the_hover_surface_and_an_unselected_one_does_not() {
+        for density in [Density::Compact, Density::Comfortable] {
+            density::testing::with(density, || {
+                let pixel = |e: Element<'static, ()>| {
+                    let p = ink(e, 400, 70);
+                    let w = p.width() as usize;
+                    p.data()[(((32.0 * SCALE) as usize) * w + (200.0 * SCALE) as usize) * 4..][..4].to_vec()
+                };
+                let row = |selected| -> Element<'static, ()> { LinkRow::new("Label", (), FontScale::default()).selected(selected).into() };
+                let tint: Element<'static, ()> = container(Space::new())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(|_t: &iced::Theme| container::Style { background: Some(Background::Color(theme::row_tint())), ..container::Style::default() })
+                    .into();
+                assert_ne!(pixel(row(true)), pixel(row(false)), "{density:?}: selection is invisible");
+                assert_eq!(pixel(row(true)), pixel(tint), "{density:?}: selected is not the row tint");
+                assert_eq!(pixel(row(false))[..3], [0, 0, 0], "{density:?}: an unselected row has a fill");
+            });
+        }
+    }
+
+    /// A state line's words start where a link row's do, however big a
+    /// mark the page hands it: it sits in a 22 box.
+    #[test]
+    fn a_state_lines_words_start_after_a_22_box_whatever_the_mark() {
+        density::testing::with(Density::Comfortable, || {
+            let scale = FontScale::default();
+            let box_of = |side: f32| -> Element<'static, ()> {
+                Space::new().width(Length::Fixed(side)).height(Length::Fixed(side)).into()
+            };
+            let left = |mark: Option<Element<'static, ()>>| ink_box(&ink(state_line(mark, "Label", None, scale), 400, 40)).expect("the rig drew nothing").x;
+            let bare = left(None);
+            for side in [18.0, 20.0, 22.0] {
+                let shift = left(Some(box_of(side))) - bare;
+                assert!((shift - 38.0).abs() <= 0.7, "a {side} mark moved the words {shift}, not 22 + 16");
+            }
+        });
+    }
+
 
     /// The whole row is the button: a press on its empty middle, past the
     /// label and short of the value, still goes.

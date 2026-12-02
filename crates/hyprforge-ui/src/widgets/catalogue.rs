@@ -71,7 +71,7 @@ fn column_of(density: Density) -> Element<'static, ()> {
     let links = vec![
         LinkRow::new("Battery and power", (), scale).value("62%, Balanced").mark(mark(crate::glyph::Page::Power)).into(),
         LinkRow::new("Sleep and hibernate", (), scale).value("Sleeps after 15 minutes").mark(mark(crate::glyph::Page::Idle)).waiting(true).into(),
-        LinkRow::new("Finish setting up", (), scale).value("2 steps left").value_tone(Tint::Warning).mark(mark(crate::glyph::Page::Setup)).into(),
+        LinkRow::new("Finish setting up", (), scale).value("2 steps left").value_tone(Tint::Warning).selected(true).mark(mark(crate::glyph::Page::Setup)).into(),
     ];
     let waiting: Element<'static, ()> = SettingRow::new("A row with changes not applied", scale)
         .control(toggle(true, scale).on_toggle(|_| ()))
