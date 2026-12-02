@@ -27,10 +27,12 @@ user arrives with its own copy otherwise. That already happened twice:
 
 - Media's path bar (`hyprforge-media/src/view.rs`) duplicates Files'
   breadcrumbs.
-- Settings' search palette (`hyprforge-settings/src/main.rs`) is the same
-  list-under-a-field this crate now has.
+- Settings' search palette was the same list-under-a-field this crate now
+  has. It is retired, not moved: the field is at the top of the sidebar
+  and its results replace the page, as `LinkRow`s, so nothing is left to
+  move onto `suggestions`.
 
-Both are owed a move onto the shared pieces.
+Media's path bar is still owed a move onto the shared pieces.
 
 And never a colour constant in an app. A missing colour is a missing
 `Theme` role. See "Tokens".
@@ -174,7 +176,7 @@ Each is `hyprforge_ui::widgets::<name>`.
 | Panels | `panel_tabs`: words across a docked panel's top, the chosen one over an accent underline. `fact_row` and `fact`: a dim label at a fixed width and its value beside it, so a panel's values line up (Files' Properties inspector). `stat_tile`: the same fact as a figure — dim label, the figure at 18, a dim note, no card — for a grid of a few facts read at a glance; `warn` puts the figure in the warning colour (Processes' Performance page) |
 | Badges | `chip` (something the system says about a row, in a state colour), `removable_chip` (something the person typed and can take back: neutral, with a ×), `keycap` |
 | Previews | `change_row` (with `Change`): what something is now, an arrow, what it would become, in two columns that each wrap on their own; unchanged rows dim, a refused one in the error colour with its reason under it (Files' bulk rename) |
-| Places | `breadcrumb` (of `Crumb`s: a place that can be gone to is a link, one that cannot is plain text; a drawn chevron after each, 14 dim, the text colour under the pointer) and `page_heading`: an 18 tall crumb line that is there even when empty, 4, then the title at 28/34, both at the column edge. `LinkRow`: a `SettingRow` whose control is a dim state phrase (`value_tone` of `Tint::Warning` for one that needs a look) 12 before a drawn chevron ending on the controls' right edge, pressable along its whole width, with an optional 22 mark 16 before the label and the gutter dot (`waiting`) — Home and a group's page are lists of these. `state_line`: an optional mark and one 15 line in the text colour on nothing, optionally pressable. `SettingRow` takes `mark` and `waiting` too |
+| Places | `breadcrumb_trail`: the same without the chevron after the last place, for a trail that is the whole text — a search result's hint saying where it lives; `breadcrumb` is for above a title, where the last chevron points at it. `breadcrumb` (of `Crumb`s: a place that can be gone to is a link, one that cannot is plain text; a drawn chevron after each, 14 dim, the text colour under the pointer) and `page_heading`: an 18 tall crumb line that is there even when empty, 4, then the title at 28/34, both at the column edge. `LinkRow`: a `SettingRow` whose control is a dim state phrase (`value_tone` of `Tint::Warning` for one that needs a look) 12 before a drawn chevron ending on the controls' right edge, pressable along its whole width, with an optional 22 mark 16 before the label and the gutter dot (`waiting`) — Home and a group's page are lists of these. `state_line`: an optional mark and one 15 line in the text colour on nothing, optionally pressable. `SettingRow` takes `mark` and `waiting` too |
 | Dialogs | `confirm_dialog` |
 | Time | `countdown_ring`, with `remaining_fraction` |
 | Progress | `progress_line` (with `progress_line_style`): a thin bar in the foreground colour on the `row` step, never the accent; drawn only when there is an honest fraction. `stacked_bar`: one bar split into parts by fraction, each in a theme role's colour (never the accent), the rest the empty track — where something went (the process manager's CPU time by kind and memory by use) |

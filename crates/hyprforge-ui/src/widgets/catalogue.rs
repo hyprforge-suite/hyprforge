@@ -84,6 +84,10 @@ fn column_of(density: Density) -> Element<'static, ()> {
             "Sleep and hibernate",
             scale,
         ),
+        breadcrumb_trail::<()>(
+            vec![Crumb { label: "Desktop".into(), on_press: None }, Crumb { label: "Windows and tiling".into(), on_press: None }],
+            scale,
+        ),
         section_heading("Section label", scale),
         setting_list(rows),
         section_heading("Links and states", scale),

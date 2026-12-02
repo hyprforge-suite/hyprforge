@@ -36,9 +36,23 @@ pub(crate) const CRUMB_LINE_BASE: f32 = 18.0;
 /// is the title below, so it is never in this list. 14, dim; a crumb that
 /// can be pressed turns the text colour under the pointer.
 pub fn breadcrumb<'a, Message: Clone + 'a>(crumbs: Vec<Crumb<Message>>, scale: FontScale) -> Element<'a, Message> {
+    crumb_row(crumbs, scale, true)
+}
+
+/// [`breadcrumb`] with no chevron after the last place: `Power > Sleep and
+/// hibernate`, ending at its last word. For a trail that *is* the whole
+/// text — a search result's hint saying where it lives — where a trailing
+/// chevron would point at nothing. Above a page's title the chevron is
+/// right, because the title is what it points at; use `breadcrumb` there.
+pub fn breadcrumb_trail<'a, Message: Clone + 'a>(crumbs: Vec<Crumb<Message>>, scale: FontScale) -> Element<'a, Message> {
+    crumb_row(crumbs, scale, false)
+}
+
+fn crumb_row<'a, Message: Clone + 'a>(crumbs: Vec<Crumb<Message>>, scale: FontScale, trailing: bool) -> Element<'a, Message> {
+    let last = crumbs.len().saturating_sub(1);
     let size = density::VALUE_TEXT_BASE;
     let mut line = row![].spacing(scale.apply(6.0)).align_y(iced::Alignment::Center);
-    for crumb in crumbs {
+    for (at, crumb) in crumbs.into_iter().enumerate() {
         // A line as tall as the crumb line, so the text does not spill
         // out of the 18 it is given by a fraction of a pixel.
         let label = scaled_text(crumb.label, size, scale)
@@ -59,7 +73,10 @@ pub fn breadcrumb<'a, Message: Clone + 'a>(crumbs: Vec<Crumb<Message>>, scale: F
                 .into(),
             None => label.color(theme::text_dim()).into(),
         };
-        line = line.push(place).push(chevron(Chevron::Right, scale.apply(10.0), theme::text_dim()));
+        line = line.push(place);
+        if trailing || at < last {
+            line = line.push(chevron(Chevron::Right, scale.apply(10.0), theme::text_dim()));
+        }
     }
     line.into()
 }
@@ -128,5 +145,30 @@ mod tests {
     fn measure_u8(element: &mut Element<'static, u8>) -> f32 {
         let mut plain: Element<'static, ()> = std::mem::replace(element, Space::new().into()).map(|_| ());
         measure(&mut plain, 400.0).height
+    }
+
+    /// Above a title the chevron points at the title; in a hint it would
+    /// point at nothing, so the trail stops at its last word.
+    #[test]
+    fn a_trail_ends_at_its_last_word_and_a_breadcrumb_ends_in_a_chevron() {
+        let two = || vec![Crumb { label: "Desktop".into(), on_press: None::<u8> }, Crumb { label: "Windows".into(), on_press: None }];
+        let scale = FontScale::default();
+        let wide = |e: Element<'static, u8>| {
+            let mut plain: Element<'static, ()> = e.map(|_| ());
+            measure(&mut plain, 400.0).width
+        };
+        let (crumbs, trail) = (wide(breadcrumb(two(), scale)), wide(breadcrumb_trail(two(), scale)));
+        // One chevron (5 wide) and its 6 of gap fewer.
+        assert!((crumbs - trail - 11.0).abs() < 0.01, "breadcrumb {crumbs}, trail {trail}");
+        // Drawn: the breadcrumb's last ink is the chevron, the trail's is a letter.
+        let right = |e: Element<'static, u8>| {
+            let drawn: Element<'static, ()> = e.map(|_| ());
+            super::super::testing::rightmost_ink_x(&ink(drawn, 400, 30)).expect("the rig drew nothing")
+        };
+        let (a, b) = (right(breadcrumb(two(), scale)), right(breadcrumb_trail(two(), scale)));
+        assert!(a - b > 8.0, "breadcrumb ends at {a}, trail at {b}");
+        // One place alone: nothing follows it.
+        let one = || vec![Crumb { label: "Power".into(), on_press: None::<u8> }];
+        assert!(wide(breadcrumb(one(), scale)) > wide(breadcrumb_trail(one(), scale)));
     }
 }

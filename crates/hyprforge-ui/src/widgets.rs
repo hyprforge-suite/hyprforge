@@ -35,7 +35,7 @@ pub use anchor::{anchored, Anchored};
 pub use badges::{chip, config_line, keycap, removable_chip};
 pub use change::{change_row, Change};
 pub use drag::{drag_card, drop_target_style, DragCard, DropLook};
-pub use crumbs::{breadcrumb, Crumb};
+pub use crumbs::{breadcrumb, breadcrumb_trail, Crumb};
 pub use clamped_text::{clamp, clamped_text, ClampedText, ELLIPSIS};
 pub use controls::{
     dropdown, dropdown_menu_style, dropdown_saying, dropdown_style, field_pair, segment_style, segmented, segmented_choice,
