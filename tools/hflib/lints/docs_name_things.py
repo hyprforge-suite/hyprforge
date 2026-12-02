@@ -151,13 +151,11 @@ settings_readme = " ".join(Path("crates/hyprforge-settings/README.md").read_text
 for title in page_titles:
     if title not in settings_readme:
         problems.append(f"crates/hyprforge-settings/README.md does not name the {title!r} page")
-page_words = {n: w for n, w in enumerate(
-    "zero one two three four five six seven eight nine ten eleven twelve thirteen "
-    "fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
-said = re.search(r"\b(\w+)\s+pages\b", settings_readme)
+# `[\w-]`, so "twenty-three" is read whole rather than as "three".
+said = re.search(r"\b([\w-]+)\s+pages\b", settings_readme)
 if not said:
     problems.append("crates/hyprforge-settings/README.md no longer says how many pages there are")
-elif said.group(1).lower() != page_words.get(len(page_titles), str(len(page_titles))):
+elif said.group(1).lower() != spelled(len(page_titles)):
     problems.append(
         f"crates/hyprforge-settings/README.md says {said.group(1)} pages; "
         f"Screen::title has {len(page_titles)}"
