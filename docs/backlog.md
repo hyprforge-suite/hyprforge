@@ -40,11 +40,16 @@ left, and move an item back to its section if it stops.
   approved: 440 things in `.forge/settings/inventory.json`, kept whole,
   with the user's additions (live wallpaper; a workspace overview built
   by us; sleep and hibernate done better; build our own wherever that is
-  sensible rather than shoehorn something in). Step 2, the grouping, is
-  being drawn up as two or three candidates for the user to choose
-  between. Then design, one section at a time. Feeding it:
-  `.forge/specs/settings-staged.md` (nothing applies instantly; eight
-  questions with the user) and `.forge/specs/sleep-hibernate.md` (what
+  sensible rather than shoehorn something in). Step 2 is settled
+  (2026-12-01): grouping A, "what it is" — seven sidebar groups
+  (Connections, Devices, Power, Desktop, Apps, People and privacy,
+  System) and thirty pages, in `.forge/settings/grouping.json`, its
+  seven questions answered as suggested (startup apps in Settings; the
+  charge limit a row on Battery; Night light a section of Displays; Bar
+  and tray ships with Tray only; Advanced always in the sidebar). Step 3
+  is design, one section at a time, starting with the shell and Power.
+  Feeding it: `.forge/specs/settings-staged.md` (nothing applies
+  instantly; what waits for Apply settled, all eight as suggested) and `.forge/specs/sleep-hibernate.md` (what
   sleep does today and what better takes). *Added 2026-12-01.*
   *Started 2026-12-01.*
 
@@ -169,10 +174,6 @@ someone watching the screen. Ranked by what each one unblocks.
   machine's. Apply Set up → "Previous versions" (pkexec, the user's
   password), then look together (`crates/hyprforge-files/DESIGN.md`
   around line 1122). *Added 2026-10-11.*
-- [decision] **OK to delete the `files-phones` branch?** On the suite
-  repository's GitHub, fully merged; nothing would be lost, deleting is
-  the user's say. (The stale agent worktree listed beside it is already
-  gone, checked 2026-11-13.) *Added 2026-10-11.*
 - [chore] **The AUR.** No account yet: on 2026-10-16 the AUR was not accepting
   signups, so this waits on them. When there is one, push the latest
   tag's render only (`packaging/aur/hyprforge/`, the commands
@@ -187,7 +188,8 @@ someone watching the screen. Ranked by what each one unblocks.
   *Added 2026-10-06.*
 - [check] **Phones and cameras with a real device.** Files' gvfs code was built
   from real published `gio` output and has never seen a phone plugged
-  in. *Added 2026-10-07.*
+  in — or the user does not remember one, though `docs/design/vision.md`
+  says 2026-10-08: "we can try again". *Added 2026-10-07.*
 - [decision] **`pam-fprint-grosshack`, or not.** The only way to offer a finger and
   a password at the same moment. A third-party AUR package, so
   installing it is the user's call. *Added 2026-10-10.*
@@ -225,13 +227,24 @@ Open work Claude can do unattended. Nothing here blocks a release.
   ignore a request to stay awake are in the user's own `idle.toml`, set
   by Settings' "Even while something is blocking idle" switch, not
   added by the generator; pass 2 is a repair with undo. Hibernation is
-  last and riskiest: this machine has 60 GB of memory and 4 GB of swap.
-  *Added 2026-12-01.*
+  last and riskiest: this machine has 60 GB of memory and 4 GB of swap,
+  and the user's answer for now is "not now". Answered 2026-12-01: the
+  machine is kept awake overnight on purpose; critical battery shuts
+  down at 4%; the system's own low and critical levels; a controller
+  counts as activity for five minutes; the lid sleeps on battery and
+  locks when plugged in; the power menu is Lock, Sleep, Log out,
+  Restart, Shut down; a hold forces off; the four idle switches are
+  turned off by a repair; and the low-battery warning and controller
+  watcher live in a new power service, not the tray — which changes
+  where passes 3 and 5 of the spec put them. Open: what a tap of the
+  power button does at the lock screen. *Added 2026-12-01.*
 - [feature] **State pop-ups: volume, brightness and every other change.**
   The user, 2026-12-01: "those volume and birghtness popups would be
   amzing! any other state change popups would be soo nice too". One
   resident component with one look for every change (60 events listed in
-  `.forge/additions.json`, the user's to adjust), fed by the media keys
+  `.forge/additions.json`, the user's, who
+  changed one: Wi-Fi connecting or disconnecting gets a pop-up), fed by
+  the media keys
   and by watchers. Needs Sound's library and a shared brightness one.
   *Added 2026-12-01.*
 - [feature] **Flash the keyboard when the battery is low.** The user,
@@ -243,7 +256,43 @@ Open work Claude can do unattended. Nothing here blocks a release.
   can light is found. By protocol, not by model: QMK/VIA over raw HID
   first, the kernel's backlight, OpenRGB when it is already running. The
   previous lighting is always put back. In `.forge/specs/sleep-wins.md`.
+  Three red blinks for critical, two white for low; the macropad joins
+  in. *Added 2026-12-01.*
+- [feature] **The desktop's missing shell, approved 2026-12-01.** From
+  the review of what the suite lacks (`.forge/additions.json`, 53 of 56
+  approved, none denied): a shared brightness library; every launch in
+  its own systemd scope; an app launcher (apps, settings, files, windows,
+  emoji, clipboard, sums); a quick-settings panel; an Alt+Tab switcher;
+  a screen-share picker in place of the Qt one; the keyring unlocked at
+  login with our own prompt; a privacy mark when the camera or microphone
+  is live; a display-mode pop-up; a shortcut cheat sheet; session
+  restore; an on-screen keyboard; a magnifier; a wallpaper daemon (for
+  live wallpaper); a "not responding" dialog; portal backends so other
+  toolkits follow the suite's look; and, in time, an idle daemon of our
+  own (hypridle stays for now). Order and specs to come; the pop-ups and
+  the power menu have entries of their own. *Added 2026-12-01.*
+- [feature] **Small apps, approved 2026-12-01.** Calculator (its library
+  first, so the launcher can answer sums), a plain text editor, Clock,
+  Calendar, Passwords and keys, a colour picker, Camera, a voice
+  recorder, Weather, a font and character viewer (in Files), PDFs and
+  audio files in Media, importing from a camera or phone, software and
+  updates, vaults, printing and scanning — the user: "honestly replacing
+  the cups web interface should be on our list too that thing is nutty"
+  — a phone link, casting, text expansion, and a welcome screen, which
+  "could happen after major updates". Screen recording, drawing on the
+  screen and copying text off it belong to the screenshot tool ("prob
+  built into the screenshot tool"). *Added 2026-12-01.*
+- [feature] **Small joins between the apps, approved 2026-12-01.**
+  A notification opens its app; a crash is reported into procman's
+  Crashes tab; the clipboard pastes into Files as a file; one share
+  sheet; Files hands a drive to the disk manager; captive-portal sign-in
+  for hotel Wi-Fi; a drive plugged in says so; sounds for events.
   *Added 2026-12-01.*
+- [feature] **Screen readers: Orca cannot read any suite window.** iced
+  has no AT-SPI or AccessKit bridge yet, so nothing here can be read
+  aloud: the largest accessibility gap. The user, 2026-12-01: "orca
+  integration is a really good idea!". Starts with finding out what an
+  iced application can expose today. *Added 2026-12-01.*
 - [feature] **Let the NVIDIA card sleep, then the GPU broker.** Approved
   2026-12-01. `/sys/bus/pci/devices/0000:01:00.0/power/control` is `on`,
   which keeps the card awake on battery though the driver can sleep it.
@@ -252,7 +301,9 @@ Open work Claude can do unattended. Nothing here blocks a release.
   Specified in `.forge/specs/gpu-sleep.md`, which found the cause here:
   the hand-written `/etc/modprobe.d/nvidia-pm.conf` sets the driver's
   option to 0x02, and the driver only sleeps the card itself at its
-  default; deleting that file is the other fix, and the user's choice. Then
+  default; deleting that file is the other fix, and the one the user
+  chose for this machine (2026-12-01). The step is still built, for
+  machines without that file. Then
   procman showing what holds the card awake, and `hyprforge-gpud`
   (`docs/design/vision.md`): launch routing by policy; moving a running
   app between GPUs is impossible on any OS. *Added 2026-10-17.*
@@ -306,6 +357,11 @@ Open work Claude can do unattended. Nothing here blocks a release.
   inventory, which hides system disks. The first phase is specified in
   `.forge/specs/disks.md`: a shared size scanner, a treemap in
   `hyprforge-ui`, a read model for drives and health, the window.
+  The user's calls, 2026-12-01: the whole tree drawn at once ("I feel
+  like windirstat is not as clean as we can make it"), real hues by
+  file kind from the start (so `hyprforge-look` gains a palette), a
+  tile's size is space taken on disk, Files' Properties moves onto the
+  same scanner, `./hyprforge --disks`, and its repository created now.
   *Added 2026-11-13.*
 - [feature] **A bar to replace waybar.** Approved 2026-12-01. Workspaces,
   clock and title on the layer shell; a StatusNotifier watcher and host
@@ -349,8 +405,10 @@ Parked on purpose — written down so they are not lost, not scheduled.
   one can log in but not unlock (`docs/lock-and-greeter.md`). It would
   mean trusting the session's input method with the password.
   *Added 2026-10-11.*
-- **Notepad, Calculator, Calendar.** In `docs/design/vision.md`, not
-  scheduled. *Added 2026-10-11.*
+- **Backups, system rollback from the boot menu, and the big bundled
+  apps** (mail, contacts, maps, a music library, office). Later, the
+  user's call 2026-12-01. Files already has Previous Versions.
+  *Added 2026-12-01.*
 - **Drops from other apps into Files.** Hyprland 0.56 sends a drag only
   to the first data device a client made, which is iced's clipboard's.
   A fork of that was declined; this waits on Hyprland or iced upstream.
