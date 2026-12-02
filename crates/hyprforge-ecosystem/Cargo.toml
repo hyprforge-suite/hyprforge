@@ -14,6 +14,9 @@ hyprforge-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+# Saving edits the file a person also writes instead of rewriting it, so a
+# comment and a key this build does not know survive: see `storage.rs`.
+toml_edit.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

@@ -7,6 +7,9 @@
 //! which owns one generated file per daemon and joins it to the user's
 //! own config with a single `source =` line.
 //!
+//! Saving edits the file in place: your comments and any key this version
+//! doesn't know are kept.
+//!
 //! How a change reaches a running daemon differs, and the difference is
 //! visible to the user:
 //!

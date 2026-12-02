@@ -784,15 +784,73 @@ fn the_owners_idle_toml_gets_all_four_flags_cleared_and_nothing_else() {
     let conf = r.read(&r.env.idle_conf());
     assert!(!conf.contains("ignore_inhibit") && !conf.contains("kbd_backlight"), "{conf}");
 
-    // Undo-all, in reverse. Everything the file says comes back as it was:
-    // the same settings, in the same order. The text is the serializer's,
-    // so it equals the owner's only where the owner's file was the
-    // serializer's too, which this one is not guaranteed to be — comments
-    // and spacing are not promised, and the settings are.
+    // Undo-all, in reverse. The file comes back as it was, byte for byte:
+    // saving edits the file in place, so what the owner wrote (and the
+    // spelling of it) is what returns, not a re-rendering of the settings.
     let undone = undo(&r.env, &r.sys, &[]).unwrap();
     assert!(undone.iter().all(|o| o.ok()), "{undone:?}");
+    assert_eq!(r.read(&r.env.idle_toml()), OWNER_IDLE);
     assert_eq!(idle_settings(&r), original);
     assert!(record::load(&r.env.setup_toml()).unwrap().items.is_empty());
+}
+
+/// The same file with the comments a person writes and the keys a newer
+/// build adds (`inhibit_sleep`, `condition_cmd`, `[hyprforge]`): saving it
+/// must not cost either.
+const COMMENTED_IDLE: &str = include_str!("fixtures/owner-idle-commented.toml");
+
+#[test]
+fn undoing_both_idle_repairs_brings_the_owners_file_back_byte_for_byte() {
+    let r = rig();
+    std::fs::write(r.env.idle_toml(), OWNER_IDLE).unwrap();
+    let outcomes = apply(&r.env, &r.sys, &["idle-inhibitors", "idle-absent-light"]).unwrap();
+    assert!(outcomes.iter().all(|o| o.ok()), "{outcomes:?}");
+    assert_ne!(r.read(&r.env.idle_toml()), OWNER_IDLE, "the repairs changed nothing");
+    let undone = undo(&r.env, &r.sys, &[]).unwrap();
+    assert!(undone.iter().all(|o| o.ok()), "{undone:?}");
+    assert_eq!(r.read(&r.env.idle_toml()), OWNER_IDLE);
+}
+
+#[test]
+fn the_idle_repairs_keep_your_comments_and_a_newer_builds_keys() {
+    let r = rig();
+    std::fs::write(r.env.idle_toml(), COMMENTED_IDLE).unwrap();
+    let outcomes = apply(&r.env, &r.sys, &["idle-inhibitors"]).unwrap();
+    assert!(outcomes.iter().all(|o| o.ok()), "{outcomes:?}");
+    let now = r.read(&r.env.idle_toml());
+    // Exactly the `ignore_inhibit = true` lines changed, four of them.
+    let before: Vec<&str> = COMMENTED_IDLE.lines().collect();
+    let after: Vec<&str> = now.lines().collect();
+    assert_eq!(before.len(), after.len(), "{now}");
+    let changed: Vec<(&str, &str)> = before.iter().zip(&after).filter(|(a, b)| a != b).map(|(a, b)| (*a, *b)).collect();
+    assert_eq!(changed.len(), 4, "{changed:?}");
+    assert!(changed.iter().all(|c| *c == ("ignore_inhibit = true", "ignore_inhibit = false")), "{changed:?}");
+    for kept in [
+        "# Idle, by hand as well as from Settings.",
+        "# Dim the screen first.",
+        "# The Apple keyboard light, from the sample config.",
+        "# five minutes",
+        "# Screen off.",
+        "# Sleep, but only on battery.",
+        "# end of file",
+        "inhibit_sleep = 3",
+        "condition_cmd = \"! systemd-ac-power\"",
+        "[hyprforge]",
+    ] {
+        assert!(now.contains(kept), "lost {kept:?}:\n{now}");
+    }
+}
+
+#[test]
+fn removing_the_missing_light_step_takes_its_comment_with_it() {
+    let r = rig();
+    std::fs::write(r.env.idle_toml(), COMMENTED_IDLE).unwrap();
+    let outcomes = apply(&r.env, &r.sys, &["idle-absent-light"]).unwrap();
+    assert!(outcomes.iter().all(|o| o.ok()), "{outcomes:?}");
+    let now = r.read(&r.env.idle_toml());
+    assert!(!now.contains("Apple keyboard light") && !now.contains("smc::"), "{now}");
+    assert!(now.contains("# Dim the screen first."), "{now}");
+    assert!(now.contains("inhibit_sleep = 3") && now.contains("[hyprforge]"), "{now}");
 }
 
 /// An identical step already there is not duplicated by undo — and the

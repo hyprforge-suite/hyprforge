@@ -457,12 +457,14 @@ Open work Claude can do unattended. Nothing here blocks a release.
   for the tray's icons (the suite has only the item side today); volume,
   network and battery from the libraries. After Sound.
   *Added 2026-10-11.*
-- [bug] **Writing `idle.toml` drops comments and any key this build does
-  not know.** Every writer of it re-serialises the whole file (the four
-  idle Set up steps and Settings' Idle page), so an older build can lose
-  a newer one's settings, and a hand-written comment never survives.
-  Files writes its config a line at a time through `toml_edit`; this
-  should too, before the idle model gains fields. *Added 2026-12-01.*
+- [bug] **Every other whole-file TOML writer drops comments and keys it
+  does not know.** `storage::save` in `hyprforge-ecosystem` now edits the
+  file in place; these still re-serialise it: `hyprforge-core`'s
+  `hlconfig::storage`, `shortcuts`, `windowrules`, `appearance`, `session`
+  and `displayd`'s storage, the tray's, Media's and Files' `prefs`, and
+  setup's `record.rs` (machine state, so the least urgent). Once the merge
+  has proved itself it could move to one crate they all reach; picking it
+  is its own decision. *Added 2026-12-02.*
 - [bug] **Why receiving one D-Bus signal costs the tray ~45 wakeups.** After
   the 2026-10-17 work the tray idles at ~1,590 wakeups a minute, from
   ~3,400. Measured again 2026-10-18 (one thread, nothing else in the
@@ -515,3 +517,11 @@ Parked on purpose — written down so they are not lost, not scheduled.
 
 Landed items, each with what closed it, kept for two weeks and then
 pruned — git history has the rest.
+
+- **Saving `idle.toml` (and wallpaper, night light, screen sharing and the
+  Settings app's own file) edits the file instead of rewriting it.**
+  Comments, key order and any key a newer build wrote survive, and a file
+  whose known key has the wrong type is refused rather than written over.
+  `storage::save` in `hyprforge-ecosystem` carries it, so every writer got
+  it at once; it takes a `DeserializeOwned` bound.
+  *Added 2026-12-01.* *Done 2026-12-02.*
