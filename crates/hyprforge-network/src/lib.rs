@@ -23,7 +23,7 @@ pub mod types;
 
 pub use nm::NetworkManagerBackend;
 pub use backend::{
-    Address, ConnectionDetails, IpConfig, NetworkBackend, SavedNetwork, Status, WiredState,
+    Address, ConnectionDetails, IpConfig, NetworkBackend, SavedNetwork, ScanStamp, Status, WiredState,
     WiredStatus,
 };
 pub use secret::Psk;

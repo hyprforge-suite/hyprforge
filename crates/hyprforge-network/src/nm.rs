@@ -19,7 +19,7 @@
 
 use crate::backend::{
     no_such_wired_interface, Address, ConnectionDetails, IpConfig, NetworkBackend, SavedNetwork,
-    Status, WiredState, WiredStatus,
+    ScanStamp, Status, WiredState, WiredStatus,
 };
 use crate::secret::Psk;
 use crate::types::{AccessPoint, NetworkError, RadioState, Security, Ssid};
@@ -188,6 +188,10 @@ trait WirelessDbus {
     /// filters out itself and for its own reason.
     fn get_all_access_points(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
     fn request_scan(&self, options: HashMap<&str, Value<'_>>) -> zbus::Result<()>;
+    /// `x`, in `CLOCK_BOOTTIME` milliseconds; `-1` when the device never
+    /// scanned (read off a real device with `busctl introspect`; since 1.12).
+    #[zbus(property)]
+    fn last_scan(&self) -> zbus::Result<i64>;
     #[zbus(property)]
     fn active_access_point(&self) -> zbus::Result<OwnedObjectPath>;
 }
@@ -784,6 +788,12 @@ impl NetworkBackend for NetworkManagerBackend {
     async fn request_scan(&self) -> Result<(), NetworkError> {
         let wireless = self.wireless().await?;
         bounded(TIMEOUT, wireless.request_scan(HashMap::new())).await
+    }
+
+    async fn last_scan(&self) -> Result<Option<ScanStamp>, NetworkError> {
+        let wireless = self.wireless().await?;
+        let raw = bounded(TIMEOUT, wireless.last_scan()).await?;
+        Ok(ScanStamp::from_boottime_ms(raw))
     }
 
     async fn saved_networks(&self) -> Result<Vec<SavedNetwork>, NetworkError> {

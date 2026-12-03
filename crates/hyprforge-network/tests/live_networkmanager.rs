@@ -321,3 +321,18 @@ async fn every_saved_wifi_connection_here_round_trips_through_with_autoconnect_w
     }
     println!("{checked} saved Wi-Fi connections round-tripped in memory");
 }
+
+/// `LastScan` is `x` (boot-clock milliseconds, `-1` for never) on the Wi-Fi
+/// device. Only reads: `RequestScan` is never called, so nothing here
+/// scans. Prints whether a scan has ever finished, never a value.
+#[tokio::test]
+#[ignore = "live (NetworkManager): changes nothing"]
+async fn the_wifi_device_answers_when_it_last_finished_a_scan() {
+    let Some(backend) = backend().await else { return };
+    match backend.last_scan().await {
+        Ok(stamp) => println!("a scan has finished since boot: {}", stamp.is_some()),
+        Err(NetworkError::NoWifiDevice) => eprintln!("{SKIP_MARKER} no Wi-Fi device"),
+        Err(NetworkError::Unavailable) => eprintln!("{SKIP_MARKER} NetworkManager is not running"),
+        Err(e) => panic!("NetworkManager answered, but not in the shape this crate expects: {e}"),
+    }
+}

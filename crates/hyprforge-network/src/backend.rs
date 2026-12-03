@@ -200,6 +200,46 @@ pub trait NetworkBackend: Send + Sync {
             "This network backend can't change whether a network connects on its own.".to_string(),
         ))
     }
+
+    /// When the Wi-Fi adapter last *finished* a scan, as an opaque stamp to
+    /// compare, or `None` when it never has.
+    ///
+    /// [`NetworkBackend::request_scan`] answers at once and the scan ends some
+    /// seconds later, so "the list after my scan" cannot be told from "the
+    /// list before it" by waiting: read this before asking, and a list read
+    /// after the stamp has moved ([`ScanStamp::is_after`]) is the scan's.
+    ///
+    /// The default refuses, like `wifi_details`: a wrapper that forgot to
+    /// forward it must be heard, and a caller that cannot learn this must
+    /// not claim anything the scan would have settled.
+    async fn last_scan(&self) -> Result<Option<ScanStamp>, NetworkError> {
+        Err(NetworkError::Refused(
+            "This network backend can't say when a scan last finished.".to_string(),
+        ))
+    }
+}
+
+/// When a Wi-Fi scan last finished: NetworkManager's `LastScan`, which is
+/// milliseconds on the machine's boot clock (`CLOCK_BOOTTIME`).
+///
+/// Opaque on purpose. It is only ever compared with another stamp from the
+/// same adapter, and is never turned into a wall-clock time — it is not one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ScanStamp(i64);
+
+impl ScanStamp {
+    /// From the property's raw value. `-1` is NetworkManager's "never scanned",
+    /// and any other negative number is not a time either: both are `None`,
+    /// which is "no scan has finished", never a stamp.
+    pub fn from_boottime_ms(raw: i64) -> Option<ScanStamp> {
+        (raw >= 0).then_some(ScanStamp(raw))
+    }
+
+    /// Whether a scan finished after `before` was read: this stamp exists and
+    /// is later than it, or `before` said none ever had.
+    pub fn is_after(self, before: Option<ScanStamp>) -> bool {
+        before.is_none_or(|before| self > before)
+    }
 }
 
 /// The refusal for a wired interface that is not there — unplugged USB
@@ -255,6 +295,11 @@ pub mod mock {
         /// Set to make every call fail, for the "daemon isn't there" path.
         pub unavailable: Mutex<bool>,
         pub scans: Mutex<usize>,
+        /// What `last_scan` answers. A scan the mock takes finishes at once
+        /// and moves it on a second, unless `scans_stall` says otherwise.
+        pub last_scan: Mutex<Option<ScanStamp>>,
+        /// Set to make a taken scan never finish: `last_scan` stays where it is.
+        pub scans_stall: Mutex<bool>,
         /// What `connect` was called with — the passphrase is recorded so
         /// a test can assert it was passed through, which is the one
         /// place that is legitimate.
@@ -354,7 +399,20 @@ pub mod mock {
                 return Err(NetworkError::NoWifiDevice);
             }
             *self.scans.lock().unwrap() += 1;
+            if !*self.scans_stall.lock().unwrap() {
+                let mut last = self.last_scan.lock().unwrap();
+                let next = last.map_or(1_000, |ScanStamp(ms)| ms + 1_000);
+                *last = ScanStamp::from_boottime_ms(next);
+            }
             Ok(())
+        }
+
+        async fn last_scan(&self) -> Result<Option<ScanStamp>, NetworkError> {
+            self.guard()?;
+            if *self.no_wifi.lock().unwrap() {
+                return Err(NetworkError::NoWifiDevice);
+            }
+            Ok(*self.last_scan.lock().unwrap())
         }
 
         async fn saved_networks(&self) -> Result<Vec<SavedNetwork>, NetworkError> {
@@ -663,6 +721,58 @@ mod tests {
             async fn set_radio(&self, _: bool) -> Result<(), NetworkError> { unimplemented!() }
         }
         assert!(matches!(Old.set_autoconnect("x", false).await, Err(NetworkError::Refused(_))));
+    }
+
+    /// What NetworkManager's `LastScan` (type `x`, boot-clock milliseconds,
+    /// read off a real device with `busctl introspect`) means: -1 is "never".
+    #[test]
+    fn a_last_scan_of_minus_one_is_no_scan_and_only_a_later_stamp_is_after_one() {
+        assert_eq!(ScanStamp::from_boottime_ms(-1), None, "NetworkManager's \"never scanned\"");
+        assert_eq!(ScanStamp::from_boottime_ms(-5), None, "and no negative number is a time");
+        let early = ScanStamp::from_boottime_ms(1_000);
+        let late = ScanStamp::from_boottime_ms(2_000).unwrap();
+        assert!(late.is_after(early), "moved on");
+        assert!(!late.is_after(Some(late)), "the same stamp is the same scan");
+        assert!(!early.unwrap().is_after(Some(late)), "an earlier one is not after");
+        assert!(late.is_after(None), "a first scan is after none");
+        assert!(ScanStamp::from_boottime_ms(0).is_some(), "zero is a time");
+    }
+
+    #[tokio::test]
+    async fn the_mock_moves_last_scan_on_when_a_scan_is_taken_unless_it_stalls() {
+        let backend = MockBackend::new();
+        assert_eq!(backend.last_scan().await.unwrap(), None, "never scanned");
+        backend.request_scan().await.unwrap();
+        let first = backend.last_scan().await.unwrap();
+        assert!(first.is_some_and(|s| s.is_after(None)));
+        *backend.scans_stall.lock().unwrap() = true;
+        backend.request_scan().await.unwrap();
+        assert_eq!(backend.last_scan().await.unwrap(), first, "a stalled scan has not finished");
+        *backend.unavailable.lock().unwrap() = true;
+        assert!(matches!(backend.last_scan().await, Err(NetworkError::Unavailable)));
+    }
+
+    /// A backend written before `last_scan` existed, or a wrapper that forgot
+    /// to forward it, must be heard from: "never scanned" would be a claim.
+    #[tokio::test]
+    async fn a_backend_that_does_not_implement_last_scan_says_so_rather_than_reporting_none() {
+        struct Old;
+        #[async_trait::async_trait]
+        impl NetworkBackend for Old {
+            async fn status(&self) -> Result<Status, NetworkError> { unimplemented!() }
+            async fn wired(&self) -> Result<Vec<WiredStatus>, NetworkError> { unimplemented!() }
+            async fn wired_connect(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn wired_disconnect(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn access_points(&self) -> Result<Vec<AccessPoint>, NetworkError> { unimplemented!() }
+            async fn request_scan(&self) -> Result<(), NetworkError> { unimplemented!() }
+            async fn saved_networks(&self) -> Result<Vec<SavedNetwork>, NetworkError> { unimplemented!() }
+            async fn connect(&self, _: &AccessPoint, _: Option<&Psk>) -> Result<(), NetworkError> { unimplemented!() }
+            async fn connect_saved(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn disconnect(&self) -> Result<(), NetworkError> { unimplemented!() }
+            async fn forget(&self, _: &str) -> Result<(), NetworkError> { unimplemented!() }
+            async fn set_radio(&self, _: bool) -> Result<(), NetworkError> { unimplemented!() }
+        }
+        assert!(matches!(Old.last_scan().await, Err(NetworkError::Refused(_))));
     }
 
     #[tokio::test]
