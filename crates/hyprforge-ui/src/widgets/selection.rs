@@ -111,14 +111,14 @@ pub fn spaced_caps(title: &str) -> String {
 /// to read: findable when looked for, invisible when not.
 ///
 /// In Comfortable it is not a signpost but a heading: the title as
-/// written, 14 semibold, in the text colour. Spaced capitals are the
-/// Compact look and [`spaced_caps`] itself is unchanged.
+/// written, 14 regular weight, in the dim colour (the owner's answer of
+/// 2026-12-02: the row labels under it are the words, this only names the
+/// group). Spaced capitals are the Compact look and [`spaced_caps`] itself
+/// is unchanged.
 pub fn section_label<'a>(title: &str, scale: FontScale) -> Text<'a> {
     match density::active() {
         Density::Compact => super::meta_text(section_label_content(Density::Compact, title), density::SECTION_LABEL_BASE, scale),
-        Density::Comfortable => super::scaled_text(section_label_content(Density::Comfortable, title), density::VALUE_TEXT_BASE, scale)
-            .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
-            .color(theme::text()),
+        Density::Comfortable => super::meta_text(section_label_content(Density::Comfortable, title), density::VALUE_TEXT_BASE, scale),
     }
 }
 
@@ -250,5 +250,35 @@ mod tests {
             })
         };
         assert!(height(Density::Comfortable) > height(Density::Compact));
+    }
+
+    /// The owner's answer of 2026-12-02: a Comfortable heading names a
+    /// group and is not the words under it, so it is regular weight and in
+    /// the dim colour — not semibold in the text colour it was.
+    #[test]
+    fn a_comfortable_section_label_is_regular_weight_in_the_dim_colour() {
+        use crate::widgets::testing::ink;
+        let label = |element: iced::Element<'static, ()>| ink(element, 240, 40);
+        // Coverage summed over the three colour channels, and the brightest
+        // red: what the drawing weighs and how light its lightest pixel is.
+        let weigh = |p: &tiny_skia::Pixmap| p.data().chunks_exact(4).map(|px| u64::from(px[0]) + u64::from(px[1]) + u64::from(px[2])).sum::<u64>();
+        let brightest = |p: &tiny_skia::Pixmap| p.data().chunks_exact(4).map(|px| px[2]).max().unwrap_or(0);
+        density::testing::with(Density::Comfortable, || {
+            let drawn = label(section_label("Sleep and hibernate", FontScale::default()).into());
+            let semibold = label(
+                super::super::scaled_text("Sleep and hibernate", density::VALUE_TEXT_BASE, FontScale::default())
+                    .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
+                    .color(theme::text_dim())
+                    .into(),
+            );
+            let dim = crate::color::to_iced(hyprforge_look::Color { a: 255, ..theme::active().surfaces.text_dim });
+            assert!(
+                u32::from(brightest(&drawn)) <= (dim.r * 255.0).round() as u32 + 1,
+                "its brightest pixel is the dim colour's, not the text colour's: {}",
+                brightest(&drawn)
+            );
+            assert!(brightest(&drawn) > 0, "the rig drew nothing");
+            assert!(weigh(&drawn) < weigh(&semibold), "regular weight is lighter than semibold: {} vs {}", weigh(&drawn), weigh(&semibold));
+        });
     }
 }
