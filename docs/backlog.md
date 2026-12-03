@@ -80,18 +80,33 @@ left, and move an item back to its section if it stops.
   replace the page, Home and group pages say what each place is, and a
   page with changes waiting has a dot. Sleep and hibernate and Battery
   and power are the first two pages drawn fresh
-  (`.forge/specs/settings-c.md`: every pass but L7, which is held for
-  the user — Apply drawn in the text colour). That includes the narrow
-  window, battery health and the 24-hour chart (`hyprforge-power`
-  gained `health` and `history`, additively), and the tray's keep-awake
-  icon opening Sleep and hibernate (tray `forge/sleep-wins`). Left of
-  the overhaul: the other twenty-two pages are old bodies in the new
-  frame, each to be redone section by section; the lid, power-button
-  and timer rows wait for the power service. The next section,
-  Connections, is designed and waiting for approval
-  (`.forge/settings/design-connections.json`, `mock-connections.html`);
-  nothing is built from it. It must not be released before the user has
-  looked: renders in `.forge/renders/` and on the decisions page.
+  (`.forge/specs/settings-c.md`: every pass but L7, Apply drawn in the
+  text colour, which the user has since agreed to and is not built).
+  That includes the narrow window, battery health and the 24-hour chart
+  (`hyprforge-power` gained `health` and `history`, additively), and the
+  tray's keep-awake icon opening Sleep and hibernate (tray
+  `forge/sleep-wins`). Built after them: Connections (Network with its
+  Wi-Fi password dialog, VPN, Bluetooth with its pairing dialog, Sharing;
+  "Connect automatically" waits for the user's own Wi-Fi, and a device's
+  battery for a fixture of one that reports it), the dialog every "more
+  than a switch or a dropdown" edit opens (`hyprforge-ui` `FormDialog`),
+  the ground for "nothing is instant" (`src/staged.rs`: a change waits,
+  Apply writes it, one Undo for ten seconds; closing with changes
+  waiting asks), and the first Devices page on it, Keyboard and mouse
+  with More keyboard and mouse settings (twenty-nine pages now). Advanced
+  shares that page's machinery and waits for Apply too. All seven
+  sections are designed and approved by the user (2026-12-02), each with
+  a build spec in `.forge/specs/settings-<section>.md`. Left: the rest of
+  Devices (other layouts and the Caps Lock and Compose keys, touchpad
+  gestures, Displays and saved layouts, night light), then Desktop, Apps,
+  People and privacy and System, pass by pass; Import for input settings
+  is a row at the foot of the More page until Devices' pass D5; the user's
+  later answers not yet drawn on the pages built first (sub-page links at
+  the top, "80%, plugged in", "App permissions", Keep awake's tray switch
+  on Sleep and hibernate, a window picked from the open ones); the lid,
+  power-button and timer rows wait for the power service. It must not be
+  released before the user has run it: renders in `.forge/renders/` and
+  on the decisions page.
   Feeding it: `.forge/specs/settings-staged.md` (nothing applies
   instantly; what waits for Apply settled, all eight as suggested) and `.forge/specs/sleep-hibernate.md` (what
   sleep does today and what better takes). *Added 2026-12-01.*
@@ -102,15 +117,16 @@ left, and move an item back to its section if it stops.
 Things only the user can do — an account, a password, a decision, or
 someone watching the screen. Ranked by what each one unblocks.
 
-- [check] **Look at the rebuilt Settings.** Design C is the real app on
-  `forge/settings-c` now, drawn with made-up data on the decisions
-  page's "Built overnight" tab, with twelve questions beside it (where a
-  sub-page's link sits; Home waiting up to 1.5s for its rows; "Privacy"
-  as a title; where `idle` opens; section labels' weight; and wording),
-  and the Connections design on its own tab with eight more. Everything
-  after it — the other twenty-two pages — follows what is said there. Run it for
-  real with an isolated config (`install-locally` skill) before it is
-  landed. *Added 2026-12-02.*
+- [check] **Run the rebuilt Settings for real.** Design C is the app on
+  `forge/settings-c`; the user has approved the pictures and every
+  section's design on the decisions page, but has not yet run it. Run it
+  with an isolated config (`install-locally` skill) before it is landed.
+  Only a real run or a `tools/hf test disposable` can settle: that Apply
+  and Undo on Keyboard and mouse reload Hyprland; that the touchpad rows
+  are right on the laptop and with it shut at the desk; that search
+  lands on and outlines a row; whether ten seconds of Undo is right;
+  "Connect automatically" on the user's own Wi-Fi; a real phone paired.
+  *Added 2026-12-02.*
 - [feature] **Settings for everyday users: the pages not yet walked
   together.** The user, 2026-11-08: "less linux hacker vibe and more
   everyday end user vibe". Keybinds, Window rules, config names behind
