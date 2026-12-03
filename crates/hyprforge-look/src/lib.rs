@@ -20,4 +20,4 @@ pub mod theme;
 
 
 pub use color::{Color, ColorError};
-pub use theme::{Surfaces, Theme, ThemeError};
+pub use theme::{Surfaces, Theme, ThemeError, SCRIM_ALPHA};

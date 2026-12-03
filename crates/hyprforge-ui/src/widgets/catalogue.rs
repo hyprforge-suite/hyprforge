@@ -231,6 +231,73 @@ fn navigation() -> Element<'static, ()> {
 const NAV_WIDTH: f32 = 232.0 + 24.0 + 56.0;
 const NAV_HEIGHT: f32 = 620.0;
 
+/// A Settings-shaped window with a dialog over it: the sidebar (or the
+/// rail, when the window is narrow), a page of rows behind the dim layer,
+/// and the card — a form, or the picker — centred on the content pane.
+fn dialog_window(picker: bool, width: f32) -> Element<'static, ()> {
+    let scale = FontScale::default();
+    let narrow = width < 760.0;
+    let (side, pane_left): (Element<'static, ()>, f32) = if narrow {
+        (nav_rail_with(sidebar_toggle(false, (), scale), places(), scale), NAV_RAIL_WIDTH)
+    } else {
+        let top: Element<'static, ()> = row![
+            sidebar_toggle(true, (), scale),
+            search_field("Search", "", |_| (), None, None, scale).width(Length::Fill),
+        ]
+        .spacing(spacing::SM)
+        .into();
+        (nav_sidebar_with(top, places(), 232.0, scale), 232.0)
+    };
+    let page: Element<'static, ()> = container(
+        column![
+            page_heading(vec![Crumb { label: "Apps".into(), on_press: Some(()) }], "Environment variables", scale),
+            setting_list([
+                setting_row(1, "Add a variable", None, secondary_button("Add").on_press(()), scale),
+                setting_row(1, "MOZ_ENABLE_WAYLAND", None, toggle(true, scale).on_toggle(|_| ()), scale),
+                setting_row(1, "GTK_USE_PORTAL", None, toggle(true, scale).on_toggle(|_| ()), scale),
+                setting_row(1, "QT_QPA_PLATFORM", None, toggle(false, scale).on_toggle(|_| ()), scale),
+            ]),
+        ]
+        .spacing(spacing::SM),
+    )
+    .padding(spacing::XL)
+    .width(Length::Fill)
+    .into();
+    let window: Element<'static, ()> = row![side, page].into();
+    let pane = width - pane_left;
+    let card: Element<'static, ()> = if picker {
+        let window_choices = [
+            ("Steam", "Steam · workspace 3"),
+            ("Firefox", "The Restricted Section · workspace 1"),
+            ("Files", "Pictures · workspace 2"),
+            ("Media", "Eye.png · workspace 2"),
+            ("foot", "voldemort@riddle-house: ~ · workspace 1"),
+            ("Obsidian", "Horcrux notes · workspace 4"),
+            ("Signal", "Death Eaters · workspace 4"),
+        ];
+        FormDialog::new("Choose a window", ())
+            .body(
+                container(search_field("Search open windows", "", |_| (), None, None, scale))
+                    .padding(iced::Padding { bottom: spacing::MS, ..iced::Padding::ZERO }),
+            )
+            .body(picker_list(
+                window_choices.iter().enumerate().map(|(i, (name, hint))| PickerChoice::new(*name, ()).hint(*hint).selected(i == 0).on_double_click(())),
+                scale,
+            ))
+            .row(SettingRow::new("Only windows with this title", scale).control(toggle(false, scale).on_toggle(|_| ())))
+            .verb("Use this window", Some(()))
+            .view(pane, scale)
+    } else {
+        FormDialog::new("Add a variable", ())
+            .row(SettingRow::new("Name", scale).control(text_field("Name", "AQ_DRM_DEVICES", ControlWidth::M, scale).on_input(|_| ())))
+            .row(SettingRow::new("Value", scale).control(text_field("Value", "/dev/dri/card1", ControlWidth::L, scale).on_input(|_| ())))
+            .danger("A wrong value here can stop your session starting.")
+            .verb("Add", Some(()))
+            .view(pane, scale)
+    };
+    dialog_layer(window, card, (), pane_left)
+}
+
 /// Paints `element` the way a window does — one redraw event first, or
 /// every button draws as disabled — and returns the physical pixels.
 fn paint(element: Element<'static, ()>, w: f32, h: f32) -> tiny_skia::Pixmap {
@@ -288,5 +355,14 @@ mod tests {
             px.swap(0, 2);
         }
         both.save_png(std::path::Path::new(&shots).join("ui-catalogue.png")).unwrap();
+        // The form dialog and the picker over a Settings-shaped window, at
+        // 1100 wide and the form again at 600 (a pane under 640: it fills).
+        for (name, picker, width) in [("ui-dialog-form.png", false, 1100.0), ("ui-dialog-picker.png", true, 1100.0), ("ui-dialog-narrow.png", false, 600.0)] {
+            let mut shot = density::testing::with(Density::Comfortable, || paint(dialog_window(picker, width), width, 760.0));
+            for px in shot.data_mut().chunks_exact_mut(4) {
+                px.swap(0, 2);
+            }
+            shot.save_png(std::path::Path::new(&shots).join(name)).unwrap();
+        }
     }
 }

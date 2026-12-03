@@ -243,7 +243,20 @@ impl Default for Surfaces {
 /// that a red border gives a red window.
 pub const SURFACE_SATURATION: f32 = 0.25;
 
+/// How much of a window a scrim hides: enough that what is over it is
+/// plainly what the keyboard and pointer are on, little enough that the
+/// window still reads as there. Moved here from hyprforge-ui so the dim
+/// is part of the look every host reads, not a number one widget keeps.
+pub const SCRIM_ALPHA: f32 = 0.6;
+
 impl Surfaces {
+    /// The dim laid over a window under a dialog or an overlaid sidebar:
+    /// the window's own root step, see-through. Never black, never the
+    /// accent. Derived, so a theme that changes `root` changes this.
+    pub fn scrim(&self) -> Color {
+        Color { a: (SCRIM_ALPHA * 255.0).round() as u8, ..self.root }
+    }
+
     /// The ramp in the hue of Hyprland's inactive border, each step at
     /// its own lightness. Text keeps its colour; dim text takes the hue
     /// at half the saturation, so it still reads as grey on the steps.
@@ -781,5 +794,19 @@ mod info_role {
                 assert_ne!(a, b, "{name_a} and {name_b} are the same colour, so neither means anything");
             }
         }
+    }
+
+    /// The dim over a window is the window's own root step with only its
+    /// alpha changed — so a theme that tints `root` tints the dim, and no
+    /// black or accent can creep in through this one colour.
+    #[test]
+    fn the_scrim_is_the_themes_root_step_see_through_and_follows_a_changed_root() {
+        let default = Surfaces::default();
+        let scrim = default.scrim();
+        assert_eq!((scrim.r, scrim.g, scrim.b), (default.root.r, default.root.g, default.root.b));
+        assert_eq!(scrim.a, 153, "0.6 of 255, rounded");
+        let other = Surfaces { root: Color::rgba(0x20, 0x10, 0x30, 0xff), ..default };
+        assert_eq!(other.scrim(), Color::rgba(0x20, 0x10, 0x30, 153));
+        assert_ne!(other.scrim(), default.scrim());
     }
 }

@@ -125,7 +125,7 @@ fn hairline<'a, Message: 'a>(indent: f32) -> Element<'a, Message> {
 }
 
 /// One pixel line in `color`, `indent` in from the left.
-fn rule<'a, Message: 'a>(indent: f32, color: iced::Color) -> Element<'a, Message> {
+pub(crate) fn rule<'a, Message: 'a>(indent: f32, color: iced::Color) -> Element<'a, Message> {
     container(
         container(Space::new())
             .width(Length::Fill)

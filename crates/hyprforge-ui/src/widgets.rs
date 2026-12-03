@@ -15,6 +15,7 @@ mod change;
 mod chart;
 mod clamped_text;
 mod crumbs;
+mod dialog;
 mod drag;
 mod controls;
 mod field;
@@ -37,6 +38,10 @@ pub use anchor::{anchored, Anchored};
 pub use badges::{chip, config_line, keycap, removable_chip};
 pub use change::{change_row, Change};
 pub use chart::{level_chart, LevelPoint};
+pub use dialog::{
+    dialog_fills_pane, dialog_host, dialog_key, dialog_layer, dialog_width, picker_list, DialogKey, FormDialog, PickerChoice,
+    DIALOG_NARROW_PANE, DIALOG_TITLE_BASE, DIALOG_WIDTH_BASE, PICKER_LIST_HEIGHT_BASE,
+};
 pub use drag::{drag_card, drop_target_style, DragCard, DropLook};
 pub use crumbs::{breadcrumb, breadcrumb_trail, Crumb};
 pub use clamped_text::{clamp, clamped_text, ClampedText, ELLIPSIS};
