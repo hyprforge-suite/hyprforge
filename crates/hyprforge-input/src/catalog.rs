@@ -66,10 +66,10 @@ pub fn get(key: &str) -> Option<&'static Setting> {
 }
 
 const FOLLOW_MOUSE: &[(i64, &str)] = &[
-    (0, "Never change focus"),
-    (1, "Focus whatever is under the cursor"),
-    (2, "Cursor focus separate, clicking moves keyboard focus"),
-    (3, "Cursor focus fully separate from keyboard focus"),
+    (0, "Off"),
+    (1, "On"),
+    (2, "Pointer only, click to type"),
+    (3, "Pointer and typing apart"),
 ];
 
 const FOCUS_ON_CLOSE: &[(i64, &str)] = &[
@@ -183,25 +183,25 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "input:repeat_rate",
-        label: "Key repeat rate",
+        label: "Repeat speed",
         help: "Repeats per second while a key is held.",
         kind: Kind::Int { default: 25, min: Some(1), max: Some(200) },
     },
     Setting {
         key: "input:repeat_delay",
-        label: "Key repeat delay",
+        label: "Repeat delay",
         help: "Milliseconds a key must be held before it starts repeating.",
         kind: Kind::Int { default: 600, min: Some(1), max: Some(2000) },
     },
     Setting {
         key: "input:sensitivity",
-        label: "Pointer sensitivity",
+        label: "Pointer speed",
         help: "Mouse speed, from -1.0 (slowest) to 1.0 (fastest). 0 leaves the device as-is.",
         kind: Kind::Float { default: 0.0, min: Some(-1.0), max: Some(1.0) },
     },
     Setting {
         key: "input:accel_profile",
-        label: "Acceleration profile",
+        label: "Acceleration",
         help: "How pointer speed grows with how fast you move. Default leaves it to each device.",
         // A closed set since Hyprland 0.57, which refuses "" outright
         // ("bad value \"\""). Default is "" here and is never written —
@@ -223,7 +223,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "input:left_handed",
-        label: "Left-handed buttons",
+        label: "Swap left and right buttons",
         help: "Swaps the left and right mouse buttons.",
         kind: Kind::Bool { default: false },
     },
@@ -268,7 +268,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "input:follow_mouse",
-        label: "Focus follows mouse",
+        label: "Focus follows the pointer",
         help: "Whether moving the cursor over a window focuses it.",
         kind: Kind::IntEnum { default: 1, choices: FOLLOW_MOUSE },
     },
@@ -335,7 +335,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "input:touchpad:disable_while_typing",
-        label: "Disable while typing",
+        label: "Ignore the touchpad while typing",
         help: "Ignores the touchpad briefly after a keystroke, so your palm doesn't move the cursor.",
         kind: Kind::Bool { default: true },
     },
@@ -359,19 +359,19 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "input:touchpad:drag_3fg",
-        label: "Multi-finger drag",
+        label: "Drag with several fingers",
         help: "Drag with three or four fingers instead of holding a click.",
         kind: Kind::IntEnum { default: 0, choices: DRAG_3FG },
     },
     Setting {
         key: "input:touchpad:clickfinger_behavior",
-        label: "Click by finger count",
+        label: "Right-click with two fingers",
         help: "One, two or three fingers pressing down send left, right and middle click, ignoring where on the pad you press.",
         kind: Kind::Bool { default: false },
     },
     Setting {
         key: "input:touchpad:middle_button_emulation",
-        label: "Middle-click emulation",
+        label: "Middle-click by pressing both buttons",
         help: "Pressing left and right together counts as a middle click.",
         kind: Kind::Bool { default: false },
     },
@@ -396,13 +396,13 @@ pub const SETTINGS: &[Setting] = &[
     // ---- input:touchdevice ----
     Setting {
         key: "input:touchdevice:enabled",
-        label: "Touchscreen enabled",
+        label: "Use the touchscreen",
         help: "Turn off to ignore touch input entirely.",
         kind: Kind::Bool { default: true },
     },
     Setting {
         key: "input:touchdevice:output",
-        label: "Mapped display",
+        label: "Screen it controls",
         help: "Which display touches land on. Empty stops auto-detection; leave as-is to let Hyprland choose.",
         kind: Kind::Text { default: "" },
     },
@@ -455,7 +455,7 @@ pub const SETTINGS: &[Setting] = &[
     // taking the generated file with it — is refused here first.
     Setting {
         key: "input:tablet:output",
-        label: "Mapped display",
+        label: "Screen it controls",
         help: "Which display the tablet maps to, by name. Empty maps it across every display.",
         kind: Kind::Text { default: "" },
     },
@@ -497,7 +497,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "input:tablet:active_area_size",
-        label: "Tablet area used",
+        label: "Part of the tablet used",
         help: "How much of the tablet's surface is used, in millimetres. 0, 0 is all of it.",
         kind: Kind::Vec2 { default: (0.0, 0.0), min: (0.0, 0.0), max: (500.0, 500.0) },
     },
@@ -579,5 +579,42 @@ mod tests {
         let top = get("input:kb_layout").unwrap();
         assert_eq!(top.category(), "input");
         assert_eq!(top.leaf(), "kb_layout");
+    }
+
+    /// Labels are read by people who have never heard of Hyprland or XKB, so
+    /// none may show a config name: no `&`, `:`, `_` or "XKB".
+    #[test]
+    fn no_input_label_uses_an_ampersand_a_colon_an_underscore_or_a_config_name() {
+        for s in SETTINGS {
+            for bad in ['&', ':', '_'] {
+                assert!(!s.label.contains(bad), "{}: label {:?} has {:?}", s.key, s.label, bad);
+            }
+            assert!(!s.label.contains("XKB"), "{}: {:?}", s.key, s.label);
+        }
+    }
+
+    /// The words `.forge/settings/design-devices.json` gives the rows it names.
+    /// A label drifting back to a config-ish word fails here, not on a screen.
+    #[test]
+    fn the_rows_the_design_names_use_its_words() {
+        for (key, label) in [
+            ("input:sensitivity", "Pointer speed"),
+            ("input:touchpad:tap_to_click", "Tap to click"),
+            ("input:touchpad:disable_while_typing", "Ignore the touchpad while typing"),
+            ("input:touchpad:clickfinger_behavior", "Right-click with two fingers"),
+            ("input:left_handed", "Swap left and right buttons"),
+            ("input:repeat_delay", "Repeat delay"),
+            ("input:repeat_rate", "Repeat speed"),
+            ("input:accel_profile", "Acceleration"),
+            ("input:follow_mouse", "Focus follows the pointer"),
+            ("input:touchpad:drag_3fg", "Drag with several fingers"),
+            ("input:touchpad:middle_button_emulation", "Middle-click by pressing both buttons"),
+            ("input:touchdevice:enabled", "Use the touchscreen"),
+            ("input:touchdevice:output", "Screen it controls"),
+            ("input:tablet:output", "Screen it controls"),
+            ("input:tablet:active_area_size", "Part of the tablet used"),
+        ] {
+            assert_eq!(get(key).unwrap().label, label, "{key}");
+        }
     }
 }

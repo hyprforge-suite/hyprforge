@@ -133,6 +133,14 @@ def _mime_db() -> str | None:
     return "no shared MIME database installed (shared-mime-info)"
 
 
+def _udev_db() -> str | None:
+    try:
+        os.listdir("/run/udev/data")
+    except OSError as e:
+        return f"/run/udev/data is not a readable directory ({e.strerror})"
+    return None
+
+
 def _portal_xml() -> str | None:
     if not Path("/usr/share/dbus-1/interfaces/org.freedesktop.impl.portal.FileChooser.xml").is_file():
         return "xdg-desktop-portal's FileChooser interface XML is not installed"
@@ -257,6 +265,7 @@ GATES: list[Gate] = [
     Gate("another implementation's trash", "live", "binary_id(hyprforge-fileops::live_trash)", _trash),
     Gate("the installed icon theme", "live", "binary_id(hyprforge-tray::live_icons)", _icons),
     Gate("the shared MIME database", "live", "binary_id(hyprforge-mime::live_mime_database)", _mime_db),
+    Gate("the udev database", "live", "binary_id(hyprforge-input::live_devices)", _udev_db),
     Gate(
         "the portal's FileChooser interface",
         "live",

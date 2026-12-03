@@ -1,0 +1,18 @@
+# A touchpad's companion pointer interface, as /run/udev/data/c13:<minor> holds it.
+# This is NOT an external mouse: it is the separate "mouse" interface the
+# built-in touchpad chip exposes beside the touchpad itself, which udev types
+# ID_INPUT_MOUSE=1. That is why `mouse` is true on a laptop with no mouse attached.
+# Captured 2026-12-03 with `cat /run/udev/data/c13:32` (read-only) on a laptop.
+# Rewritten: the by-path link, ID_PATH and ID_PATH_TAG are invented
+# placeholders; the `I:` line (udev's initialisation timestamp) is an invented number.
+# Removed: the trailing `V:` line. (This record had no G:/Q: lines.)
+S:input/by-path/platform-FIXTURE0001:00-mouse
+I:1000002
+E:ID_INPUT=1
+E:ID_INPUT_POINTINGSTICK=0
+E:ID_INPUT_MOUSE=1
+E:ID_BUS=i2c
+E:ID_SERIAL=noserial
+E:ID_PATH=platform-FIXTURE0001:00
+E:ID_PATH_TAG=platform-FIXTURE0001_00
+E:ID_INTEGRATION=internal

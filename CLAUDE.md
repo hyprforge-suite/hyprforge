@@ -710,7 +710,7 @@ The `checks` skill says which to run for which change, and how to read
 the result; `docs/testing.md` has the tier table. Clippy must be silent
 and every test must pass before a commit. Every test is in one nextest
 tier (`.config/nextest.toml`) — unit, live, visible, disposable, root,
-manual — and the twenty-three live gates in `tools/hflib/tiers.py` each hold
+manual — and the twenty-four live gates in `tools/hflib/tiers.py` each hold
 their live tests behind the one service they ask. None of `hf check` changes the
 session; the disposable tier runs only from a terminal, never from a
 background agent (`disposable-hyprland` skill).

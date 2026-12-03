@@ -1,0 +1,16 @@
+# A touchpad's record from the udev database, as /run/udev/data/c13:<minor> holds it.
+# Captured 2026-12-03 with `cat /run/udev/data/c13:33` (read-only) on a laptop.
+# Rewritten: the by-path link, ID_PATH and ID_PATH_TAG are invented
+# placeholders; the `I:` line (udev's initialisation timestamp) is an invented number.
+# Removed: the trailing `V:` line. (This record had no G:/Q: lines.)
+# Nothing here is named "touchpad" except udev's own type key: the type is what counts.
+S:input/by-path/platform-FIXTURE0000:00-mouse
+I:1000001
+E:ID_INPUT=1
+E:ID_INPUT_TOUCHPAD=1
+E:ID_BUS=i2c
+E:ID_SERIAL=noserial
+E:ID_PATH=platform-FIXTURE0000:00
+E:ID_PATH_TAG=platform-FIXTURE0000_00
+E:ID_INTEGRATION=internal
+E:ID_INPUT_TOUCHPAD_INTEGRATION=internal

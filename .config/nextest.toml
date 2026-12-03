@@ -79,6 +79,7 @@ default-filter = """
   | binary_id(hyprforge-fileops::live_trash)
   | binary_id(hyprforge-files::live_portal_interface)
   | binary_id(hyprforge-greet::live_text_input)
+  | binary_id(hyprforge-input::live_devices)
   | binary_id(hyprforge-lock::bin/hyprforge-lock) and test(/live_fprintd/)
   | binary_id(hyprforge-mime::live_mime_database)
   | binary_id(hyprforge-network::live_networkmanager)

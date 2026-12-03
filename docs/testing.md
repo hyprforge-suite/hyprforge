@@ -122,6 +122,7 @@ ran at all.
 | the Wayland compositor's protocols | data-control, output management, text-input-v3 offered? | `WAYLAND_DISPLAY` set |
 | another implementation's trash | can this read the `.trashinfo` already on disk? | a home trash exists |
 | the installed icon theme | do the tray's icon names resolve in one theme? | `gsettings` to name it |
+| the udev database | does the database list input devices as `c13:*` records with `ID_INPUT_KEYBOARD`, the way this crate reads it? | `/run/udev/data` is a readable directory |
 | the shared MIME database | does this machine's database say what the parsers expect? | `globs2` readable |
 | the portal's FileChooser interface | does the dialog serve what xdg-desktop-portal calls? | the XML and `dbus-daemon` |
 | ffmpeg and libmpv | does a thumbnail come from the right frame? | `ffmpeg` installed |

@@ -1,0 +1,32 @@
+# A USB keyboard's record from the udev database, as /run/udev/data/c13:<minor> holds it.
+# Captured 2026-12-03 with `cat /run/udev/data/c13:66` (read-only) on a laptop.
+# Rewritten: ID_MODEL*, ID_SERIAL*, ID_VENDOR*, ID_REVISION and ID_MODEL_ID are
+# placeholders ("Fixture Keyboard", zeroed ids); the one by-path link, ID_PATH,
+# ID_PATH_TAG and LIBINPUT_DEVICE_GROUP are invented; the `I:` line (udev's
+# initialisation timestamp) is an invented number.
+# Removed: two of the three `S:` links (the by-id one and a duplicate by-path),
+# ten ID_USB_* lines (model, serial, vendor and revision, with their ids and
+# encodings), ID_PATH_WITH_USB_REVISION, the G:/Q: lines and the trailing `V:`.
+S:input/by-path/pci-0000:00:00.0-usb-0:1:1.0-event-kbd
+I:1000003
+E:ID_INPUT=1
+E:ID_INPUT_KEY=1
+E:ID_INPUT_KEYBOARD=1
+E:ID_BUS=usb
+E:ID_MODEL=Fixture_Keyboard
+E:ID_MODEL_ENC=Fixture\x20Keyboard
+E:ID_MODEL_ID=0000
+E:ID_SERIAL=Fixture_Fixture_Keyboard_000000000000
+E:ID_SERIAL_SHORT=000000000000
+E:ID_VENDOR=Fixture
+E:ID_VENDOR_ENC=Fixture
+E:ID_VENDOR_ID=0000
+E:ID_REVISION=0000
+E:ID_TYPE=hid
+E:ID_USB_INTERFACES=:030101:030000:
+E:ID_USB_INTERFACE_NUM=00
+E:ID_USB_DRIVER=usbhid
+E:ID_PATH=pci-0000:00:00.0-usb-0:1:1.0
+E:ID_PATH_TAG=pci-0000_00_00_0-usb-0_1_1_0
+E:ID_INTEGRATION=internal
+E:LIBINPUT_DEVICE_GROUP=0/0000/0000:usb-0000:00:00.0-1
